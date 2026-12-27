@@ -1,0 +1,26 @@
+name: Windows app
+on:
+  push: { tags: ["v*"] }
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release
+        working-directory: src-tauri
+      - run: npx --yes @tauri-apps/cli@2 build
+      - name: Collect files
+        shell: bash
+        run: |
+          mkdir out
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe out/MakeTech-3MF-Converter-setup.exe
+          cp src-tauri/target/release/maketech-3mf-converter.exe out/MakeTech-3MF-Converter-portable.exe
+          cd out && sha256sum *.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: out }
+      - if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file RELEASE.md

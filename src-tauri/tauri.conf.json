@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "MakeTech 3MF Converter",
+  "version": "1.0.0",
+  "identifier": "eu.maketech.threemfconverter",
+  "build": { "frontendDist": "../web" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "title": "MakeTech 3MF Converter", "width": 1180, "height": 860, "minWidth": 380, "minHeight": 500, "dragDropEnabled": false }],
+    "security": { "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'" }
+  },
+  "bundle": { "active": true, "targets": ["nsis"], "icon": ["icons/icon.ico"], "publisher": "MakeTech", "homepage": "https://www.maketech.eu", "windows": { "nsis": { "installMode": "currentUser", "languages": ["English", "Greek"], "displayLanguageSelector": false } } }
+}

@@ -1,0 +1,66 @@
+[
+ {
+  "slug": "a1",
+  "name": "Bambu Lab A1"
+ },
+ {
+  "slug": "a1-mini",
+  "name": "Bambu Lab A1 mini"
+ },
+ {
+  "slug": "a2l",
+  "name": "Bambu Lab A2L"
+ },
+ {
+  "slug": "h2c",
+  "name": "Bambu Lab H2C"
+ },
+ {
+  "slug": "h2d",
+  "name": "Bambu Lab H2D"
+ },
+ {
+  "slug": "h2d-pro",
+  "name": "Bambu Lab H2D Pro"
+ },
+ {
+  "slug": "h2s",
+  "name": "Bambu Lab H2S"
+ },
+ {
+  "slug": "h3c",
+  "name": "Bambu Lab H3C"
+ },
+ {
+  "slug": "p1p",
+  "name": "Bambu Lab P1P"
+ },
+ {
+  "slug": "p1s",
+  "name": "Bambu Lab P1S"
+ },
+ {
+  "slug": "p2s",
+  "name": "Bambu Lab P2S"
+ },
+ {
+  "slug": "p3c",
+  "name": "Bambu Lab P3C"
+ },
+ {
+  "slug": "x1",
+  "name": "Bambu Lab X1"
+ },
+ {
+  "slug": "x1-carbon",
+  "name": "Bambu Lab X1 Carbon"
+ },
+ {
+  "slug": "x1e",
+  "name": "Bambu Lab X1E"
+ },
+ {
+  "slug": "x2d",
+  "name": "Bambu Lab X2D"
+ }
+]

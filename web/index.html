@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MakeTech 3MF Converter</title>
+<meta name="description" content="Free tool that sets up .3mf models for any Bambu Lab printer: material, nozzle, supports with a release material and speeds. Runs in your browser.">
+<link rel="icon" href="assets/favicon.ico">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="bar"><img src="assets/km-mark-dark-bg.svg" alt="MakeTech"><div class="ttl"><h1>MakeTech 3MF Converter</h1><p data-t="tagline"></p></div>
+<div class="tools"><select id="lang" aria-label="Language / Γλώσσα"></select><button type="button" id="theme"></button></div></div></header>
+<main>
+<div class="grid">
+<div>
+<section class="card">
+<h2 data-t="files"></h2>
+<label id="drop"><input type="file" id="file" accept=".3mf" multiple><strong data-t="drop"></strong><br><span data-t="dropOr"></span></label>
+<ul id="list" aria-live="polite"></ul>
+</section>
+<section class="card">
+<h2 data-t="options"></h2>
+<div id="advice"></div>
+<div class="field"><label class="lab" for="printer" data-t="printer"></label><select id="printer"></select></div>
+<fieldset><legend id="nozzleLab"></legend><div class="seg" id="nozzle"></div></fieldset>
+<fieldset><legend data-t="material"></legend><div class="seg" id="mat"></div></fieldset>
+<div class="field"><label class="lab" for="filament" data-t="filament"></label><select id="filament"></select><p class="hint" id="flow"></p></div>
+<fieldset><legend data-t="goal"></legend><div class="seg" id="mode"></div><p class="hint" id="modeHint"></p></fieldset>
+<fieldset><legend data-t="support"></legend><div class="seg" id="support"></div>
+<div class="opt"><label class="check"><input type="checkbox" id="swap"><span data-t="swap"></span></label><button type="button" class="q" data-tip="swap">?</button></div>
+<div class="opt"><label class="check"><input type="checkbox" id="bottom"><span data-t="bottom"></span></label><button type="button" class="q" data-tip="bottom">?</button></div></fieldset>
+<details><summary data-t="advanced"></summary>
+<label class="check" id="hfRow"><input type="checkbox" id="highFlow"><span data-t="highFlow"></span></label>
+<label class="lab" for="maxFlow" data-t="maxFlow"></label><input type="number" id="maxFlow" min="1" max="60" step="0.5">
+</details>
+</section>
+<section class="card">
+<h2 data-t="prefs"></h2>
+<div class="row"><select id="prefs"></select><button type="button" id="prefDel" data-t="del"></button></div>
+<div class="row"><input type="text" id="prefName" maxlength="40"><button type="button" id="prefSave" data-t="save"></button></div>
+<p class="hint" id="prefMsg" aria-live="polite"></p>
+</section>
+</div>
+<div>
+<section class="card">
+<h2 data-t="preview"></h2>
+<select id="plate" hidden></select>
+<div id="stage"><canvas id="view" tabindex="0" role="img"></canvas><p id="stageMsg"></p></div>
+<div id="legend"></div>
+</section>
+<section class="card">
+<h2 data-t="changes"></h2>
+<div class="scroll"><table><thead><tr><th data-t="setting"></th><th data-t="before"></th><th data-t="after"></th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="warn"></div>
+<div id="desk" hidden><button type="button" id="check" data-t="check"></button><div id="checkOut" aria-live="polite"></div></div>
+<button type="button" id="go" disabled></button>
+<p id="msg" aria-live="polite"></p>
+</section>
+</div>
+</div>
+</main>
+<footer>MakeTech · <a href="https://www.maketech.eu" target="_blank" rel="noopener">www.maketech.eu</a> · <a href="https://github.com/kmanou/maketech-3mf-converter" target="_blank" rel="noopener" data-t="source"></a><br><span data-t="foot"></span></footer>
+<div id="pop" role="tooltip" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
