@@ -59,6 +59,7 @@ function render() {
   const one = v => Array.isArray(v) ? [...new Set(v)].join(", ") : v, row = (...r) => { const e = el("tr"); e.append(el("td", r[0]), el("td", r[1] || "—"), el("td", r[2])); return e; };
   const rows = [row(t("printer"), c.printer_model, D.name), row(t("nozzle"), c.nozzle_diameter?.[0], nz ?? "—"), row(t("filament"), i && one(i.used.map(k => c.filament_settings_id?.[k - 1]).filter(Boolean)), S.filament),
     row(t("profile"), one(c.print_settings_id), nz ? profileName(D, nz, S.mode) : "—"), row(t("layerH"), c.layer_height && `${c.layer_height} mm`, nz ? `${fi.layer} mm` : "—"), row(t("support"), i && t(!i.sup ? "no" : i.paintedSup ? "yesPaint" : "yes"), sup ? t(S.support) : t("no"))];
+  if (nz && (S.mat === "PETG" || S.mode !== "fast")) rows.push(row(t("firstLayer"), c.initial_layer_infill_speed && t("upTo", { v: Math.max(...[c.initial_layer_infill_speed].flat()) }), t("upTo", { v: 50 })));
   if (two && nz) rows.push(row(t("sideRow"), "", t(side.fixed ? side.main === 1 ? "left" : "right" : "sideAuto")));
   if (swap) rows.push(row(t("contact"), "", iface), row(t("gapRow"), c.support_top_z_distance && `${c.support_top_z_distance} mm`, "0 mm"));
   const src = item()?.info, turned = Object.keys(item()?.turns ?? {}).map(k => src.meshes[k].name || `#${+k + 1}`);
@@ -71,6 +72,7 @@ function render() {
   if (sup && !iface) w.push(t("wNoIface"));
   if (swap && (S.mat === "PLA" || S.mat === "PETG")) w.push(t("wDry"));
   if (swap && (S.mat === "ABS" || S.mat === "ASA")) w.push(t("wAbs"));
+  if (two && swap) w.push(t("wCalib"));
   if (swap && !D.toolchange) w.push(t("wPurge"));
   if (side.refused && !item()?.warn?.some(x => x[0] === "sideNo")) w.push(t("sideNo", { f: S.filament }));
   if (S.printer === "x2d" && side.fixed && side.main === 2) w.push(t("wAux"));

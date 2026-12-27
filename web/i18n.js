@@ -29,6 +29,7 @@ const el = {
   colors: "Χρώματα", colorsHint: "Το μοντέλο έχει πολλά χρώματα. Κράτησέ τα, άλλαξέ τα ή ένωσέ τα. Τη θέση στο AMS τη διαλέγεις μετά στο Bambu Studio.", colFile: "Όπως στο αρχείο", colOne: "Όλα ένα χρώμα", colorN: "Χρώμα {n}", colKeep: "Μένει ξεχωριστό", colJoin: "Ενώνεται με: {c}", colPainted: "ζωγραφισμένες περιοχές",
   turnTitle: "Πρόταση: γύρισμα για λιγότερο support", turnLine: "{n}: περίπου {a} → {b} cm² που θέλουν support", turnGo: "Γύρισέ το", turnBack: "Επαναφορά", turnNote: "Οι στρώσεις αλλάζουν κατεύθυνση, άρα και η αντοχή και η όψη. Σε κομμάτια που βιδώνουν, κουμπώνουν ή δέχονται δύναμη κράτα τη θέση του δημιουργού.", turnedRow: "Γυρισμένα κομμάτια",
   verify: "Έλεγχος με το Bambu Studio πριν την αποθήκευση", verifying: "Το Bambu Studio ελέγχει το αρχείο {a} από {b}. Σε μεγάλα μοντέλα παίρνει λίγα λεπτά.", verifySkip: "Συνέχεια χωρίς έλεγχο", verifySkipped: "Το αρχείο δεν ελέγχθηκε.", verifyOk: "Χωρίς σφάλμα", verifyBad: "Το Bambu Studio βρήκε πρόβλημα.", saveAnyway: "Αποθήκευση έτσι κι αλλιώς", dontSave: "Να μη σωθεί", notSaved: "Δεν αποθηκεύτηκε.", studioSays: "Μήνυμα του Bambu Studio: {m}", file: "Αρχείο", result: "Αποτέλεσμα", sliceCancelled: "Ο έλεγχος σταμάτησε.",
+  firstLayer: "Ταχύτητα πρώτης στρώσης", upTo: "έως {v} mm/s", wCalib: "Όταν στέλνεις την εκτύπωση, βάλε On στο Bed Leveling και στο Nozzle Offset Calibration, γιατί δουλεύουν και τα δύο ακροφύσια.",
   news: "Βγήκε η έκδοση {v}. Έχεις την {h}.", newsGo: "Λήψη", newsNo: "Όχι τώρα",
   foot: "Ανεξάρτητο δωρεάν εργαλείο, χωρίς σχέση με τη Bambu Lab.", source: "Κώδικας και πρόγραμμα Windows",
 };
@@ -62,6 +63,7 @@ const en = {
   colors: "Colours", colorsHint: "This model has several colours. Keep, change or merge them. You choose the AMS slot later in Bambu Studio.", colFile: "As in the file", colOne: "All one colour", colorN: "Colour {n}", colKeep: "Stays separate", colJoin: "Joins: {c}", colPainted: "painted areas",
   turnTitle: "Suggestion: turn for less support", turnLine: "{n}: about {a} → {b} cm² needing support", turnGo: "Turn it", turnBack: "Undo", turnNote: "Layers will run in another direction, so strength and looks change. Keep the author's position for parts that screw, clip or carry load.", turnedRow: "Turned parts",
   verify: "Check with Bambu Studio before saving", verifying: "Bambu Studio is checking file {a} of {b}. Large models take a few minutes.", verifySkip: "Continue without the check", verifySkipped: "The file was not checked.", verifyOk: "No errors", verifyBad: "Bambu Studio found a problem.", saveAnyway: "Save anyway", dontSave: "Don't save", notSaved: "Not saved.", studioSays: "Bambu Studio says: {m}", file: "File", result: "Result", sliceCancelled: "The check was stopped.",
+  firstLayer: "First layer speed", upTo: "up to {v} mm/s", wCalib: "When you send the print, turn on Bed Leveling and Nozzle Offset Calibration, because both nozzles are used.",
   news: "Version {v} is out. You have {h}.", newsGo: "Download", newsNo: "Not now",
   foot: "Independent free tool, not affiliated with Bambu Lab.", source: "Source code and Windows app",
 };

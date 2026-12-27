@@ -18,6 +18,7 @@ MODES = {"0.4": {"fast": ["0.20mm Standard"], "best": ["0.16mm Balanced Quality"
                  "strong": ["0.20mm Balanced Strength", "0.20mm Strength", "0.20mm High Quality", "0.20mm Standard"]},
          "0.6": {"fast": ["0.30mm Standard", "0.30mm Strength"], "best": ["0.18mm Balanced Quality", "0.18mm Standard", "0.18mm Fine"],
                  "strong": ["0.24mm Balanced Strength", "0.30mm Strength", "0.24mm Balanced Quality", "0.30mm Standard"]}}
+SUPPORTS = ("Bambu Support for ABS", "Bambu Support For PLA", "Bambu Support For PLA/PETG")
 ORDER = ["PLA", "PETG", "ABS", "ASA", "TPU"]
 _cache = {}
 
@@ -81,13 +82,34 @@ def template(tmp, m):
     return m, (c, proc)
 
 
+def dump(path, x, t):
+    x = {k: v for k, v in x.items() if k not in ("inherits", "include")}; x["type"] = t
+    json.dump(x, open(path, "w", encoding="utf-8"))
+
+
+def studio_values(tmp, m, fils):
+    """Values Bambu Studio fills in by material when a profile leaves them out, such as the optional fan: {profile name: {key: value}}."""
+    d = f"{tmp}/{m} all"; os.makedirs(d); mach = load("machine", m)
+    dump(f"{d}/m.json", mach, "machine"); dump(f"{d}/p.json", PROC[mach["default_print_profile"]], "process")
+    for i, n in enumerate(fils): dump(f"{d}/f{i}.json", FIL[n], "filament")
+    subprocess.run([f"{STUDIO}/bambu-studio.exe", "--debug", "1", "--load-settings", f"{d}/m.json;{d}/p.json", "--load-filaments", ";".join(f"{d}/f{i}.json" for i in range(len(fils))),
+                    "--curr-bed-type", "Textured PEI Plate", "--arrange", "1", "--outputdir", d, "--export-3mf", "o.3mf", f"{tmp}/cube.stl"], capture_output=True, timeout=200)
+    c = json.loads(zipfile.ZipFile(f"{d}/o.3mf").read("Metadata/project_settings.config"))
+    assert c["filament_settings_id"] == list(fils) or len(c["filament_settings_id"]) == len(fils), m
+    keys = [k for k in PER if isinstance(c.get(k), list) and len(c[k]) == len(fils) > 1 and not any(k in FIL[n] for n in fils)]
+    return {n: {k: [c[k][i]] for k in keys} for i, n in enumerate(fils)}
+
+
+def usable(m): return [n for n in compat(FIL, m) if material(n) or n.split(" @")[0] in SUPPORTS]
+
+
 def cube(path):
     f = [(0, 2, 1), (1, 2, 3), (4, 5, 6), (5, 7, 6), (0, 1, 4), (1, 5, 4), (2, 6, 3), (3, 6, 7), (0, 4, 2), (2, 4, 6), (1, 3, 5), (3, 7, 5)]
     v = lambda i: f"vertex {20 * (i & 1)} {20 * (i >> 1 & 1)} {10 * (i >> 2 & 1)}\n"
     open(path, "w").write("solid c\n" + "".join("facet normal 0 0 0\nouter loop\n" + "".join(map(v, t)) + "endloop\nendfacet\n" for t in f) + "endsolid c\n")
 
 
-def build(model, T):
+def build(model, T, X):
     out = {"name": model, "nozzles": {}}; t4, _ = T[f"{model} 0.4 nozzle"]; base = None
     xy = lambda s: [float(q) for q in re.split("[x,]", s)]
     bed = [xy(p) for p in t4["printable_area"]]; E = len(t4["nozzle_diameter"])
@@ -114,8 +136,8 @@ def build(model, T):
             o["processes"][mode] = {"name": n, "set": d}
         for n in sorted(compat(FIL, m), key=lambda n: ("Basic" not in n and "HF" not in n, n.startswith("Generic"), n)):
             mat, alias = material(n), n.split(" @")[0]
-            if not (mat or alias in ("Bambu Support for ABS", "Bambu Support For PLA", "Bambu Support For PLA/PETG")) or alias in o["filaments"]: continue
-            p = FIL[n]; s = {}
+            if not (mat or alias in SUPPORTS) or alias in o["filaments"]: continue
+            p = {"pre_start_fan_time": ["0"], "fins_extrude_safe_temp": ["0"], **X[m][n], **FIL[n]}; s = {}  # Bambu Studio uses 0 when a profile has neither
             for k, l in per.items():
                 v = p.get(k, t[k][:l]); v = v if isinstance(v, list) else [v]
                 s[k] = v if len(v) == l else (v * l)[:l] if len(v) in (1, l) or len(v) < l else v[:l]
@@ -129,10 +151,10 @@ def main():
     data = f"{ROOT}/web/data"; os.makedirs(data, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         cube(f"{tmp}/cube.stl")
-        with ThreadPoolExecutor(5) as ex: T = dict(ex.map(lambda m: template(tmp, m), MACH))
+        with ThreadPoolExecutor(5) as ex: T = dict(ex.map(lambda m: template(tmp, m), MACH)); X = dict(zip(MACH, ex.map(lambda m: studio_values(tmp, m, usable(m)), MACH)))
     index = []
     for model in sorted({m.rsplit(" ", 2)[0] for m in MACH}):
-        o = build(model, T); slug = model.replace("Bambu Lab ", "").lower().replace(" ", "-")
+        o = build(model, T, X); slug = model.replace("Bambu Lab ", "").lower().replace(" ", "-")
         json.dump(o, open(f"{data}/{slug}.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
         index.append({"slug": slug, "name": model})
         print(model, os.path.getsize(f"{data}/{slug}.json") // 1024, "KB", "E", o["extruders"], "V", o["variants"], "F", o["perFilament"]["filament_max_volumetric_speed"], "reach", o["reach"],

@@ -217,6 +217,7 @@ export async function convert(files, info, D, o) {
   const N = D.nozzles[o.nozzle], E = D.extruders, V = D.variants, F = D.perFilament.filament_max_volumetric_speed, [W, H] = D.bed, hf = o.highFlow && D.highFlow;
   const src = info.cfg, warn = [], kept = [], c = { ...clone(D.template), ...clone(N.template) }, sameModel = src.printer_model === D.name, same = sameModel && src.nozzle_diameter?.[0] === o.nozzle;
   const nzChanged = !!src.nozzle_diameter && src.nozzle_diameter[0] !== o.nozzle;
+  const mtl = matOf(o.filament);
   // 1. machine + process profile
   const printer = `${D.name} ${o.nozzle} nozzle`, proc = procOf(D, o.nozzle, o.mode), rep = (n, v) => Array(n).fill(v);
   Object.assign(c, clone(proc.set), { printer_settings_id: printer, print_compatible_printers: [printer], print_settings_id: proc.name });
@@ -233,6 +234,8 @@ export async function convert(files, info, D, o) {
   c.wall_loops = loops(c.wall_loops);
   // 3. outer wall speed
   const outer = OUTER[o.mode]; if (outer) c.outer_wall_speed = c.outer_wall_speed.map(v => String(Math.min(+v, +outer)));
+  // First layer: slower than the profile so it sticks. PETG always, the rest unless speed was asked for.
+  if (mtl === "PETG" || o.mode !== "fast") for (const [k, max] of [["initial_layer_speed", 30], ["initial_layer_infill_speed", 50]]) c[k] = [c[k]].flat().map(v => String(Math.min(+v, max)));
   // 4. support
   const supKind = o.support === "author" && !info.cfg.printer_model && !info.objs.length ? "tree" : o.support;
   if (supKind === "tree") Object.assign(c, { enable_support: "1", support_type: "tree(auto)", support_style: "default" });
