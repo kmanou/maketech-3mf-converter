@@ -1,6 +1,6 @@
 """Builds web/data/*.json from an installed Bambu Studio.
 
-For every printer and nozzle (0.4 / 0.6) Bambu Studio itself writes a project
+For every printer and nozzle size Bambu Studio itself writes a project
 file, which is used as the template, so the format always matches the version
 that is installed. Usage: python tools/build_data.py [Bambu Studio folder]
 """
@@ -17,7 +17,10 @@ SKIP = {"name", "from", "type", "inherits", "instantiation", "setting_id", "desc
 MODES = {"0.4": {"fast": ["0.20mm Standard"], "best": ["0.16mm Balanced Quality", "0.16mm High Quality", "0.16mm Optimal", "0.16mm Standard"],
                  "strong": ["0.20mm Balanced Strength", "0.20mm Strength", "0.20mm High Quality", "0.20mm Standard"]},
          "0.6": {"fast": ["0.30mm Standard", "0.30mm Strength"], "best": ["0.18mm Balanced Quality", "0.18mm Standard", "0.18mm Fine"],
-                 "strong": ["0.24mm Balanced Strength", "0.30mm Strength", "0.24mm Balanced Quality", "0.30mm Standard"]}}
+                 "strong": ["0.24mm Balanced Strength", "0.30mm Strength", "0.24mm Balanced Quality", "0.30mm Standard"]},
+         "0.2": {"fast": ["0.10mm Standard"], "best": ["0.08mm High Quality", "0.08mm Extra Fine", "0.08mm Standard"], "strong": ["0.10mm Standard"]},
+         "0.8": {"fast": ["0.40mm Standard"], "best": ["0.24mm Balanced Quality", "0.24mm Fine", "0.24mm Standard"],
+                 "strong": ["0.32mm Balanced Strength", "0.32mm Optimal", "0.32mm Standard", "0.32mm Balanced Quality"]}}
 SUPPORTS = ("Bambu Support for ABS", "Bambu Support For PLA", "Bambu Support For PLA/PETG")
 ORDER = ["PLA", "PETG", "ABS", "ASA", "TPU"]
 _cache = {}
@@ -55,7 +58,7 @@ def all_presets(d, keep):
 
 PROC = all_presets("process", lambda n: "@" in n)
 FIL = all_presets("filament", lambda n: re.match(r"(Bambu|Generic) ", n) and "2.85" not in n and "@base" not in n)
-MACH = [m for m in names("machine") if re.fullmatch(r"Bambu Lab .* 0\.[46] nozzle", m)]
+MACH = [m for m in names("machine") if re.fullmatch(r"Bambu Lab .* 0\.[2468] nozzle", m)]
 
 
 def compat(presets, machine): return [n for n, p in presets.items() if machine in p.get("compatible_printers", [])]
@@ -119,11 +122,12 @@ def build(model, T, X):
                exclude=[xy(p) for p in t4.get("bed_exclude_area") or []], master=int(t4.get("master_extruder_id") or 1),
                toolchange=E > 1 or any(int(s.split("#")[1].split("|")[0]) > 1 for s in t4.get("extruder_nozzle_stats") or []),
                highFlow="Direct Drive High Flow" in t4["print_extruder_variant"], template=t4)
-    per = {k: len(t4[k]) for k in PER if isinstance(t4.get(k), list) and t4[k]}
-    out["perFilament"] = per; out["variants"] = len(t4["print_extruder_variant"])
+    out["perFilament"] = [k for k in PER if isinstance(t4.get(k), list) and t4[k]]
     out["variantKeys"] = [k for k in VARIANT if isinstance(t4.get(k), list)]
-    for nz in ("0.4", "0.6"):
-        m = f"{model} {nz} nozzle"; t, dflt = T[m]; o = out["nozzles"][nz] = {"processes": {}, "filaments": {}}
+    for nz in ("0.4", "0.6", "0.2", "0.8"):
+        m = f"{model} {nz} nozzle"
+        if m not in T: continue
+        t, dflt = T[m]; per = {k: len(t[k]) for k in out["perFilament"]}; own = len(t["filament_extruder_variant"]); o = out["nozzles"][nz] = {"processes": {}, "filaments": {}}
         o["template"] = {k: v for k, v in t.items() if t4.get(k) != v}
         ok = compat(PROC, m); d0 = PROC[dflt]
         out.setdefault("processKeys", sorted(k for k in d0 if k in t and k not in SKIP))
@@ -138,8 +142,12 @@ def build(model, T, X):
             mat, alias = material(n), n.split(" @")[0]
             if not (mat or alias in SUPPORTS) or alias in o["filaments"]: continue
             p = {"pre_start_fan_time": ["0"], "fins_extrude_safe_temp": ["0"], **X[m][n], **FIL[n]}; s = {}  # Bambu Studio uses 0 when a profile has neither
+            # Nozzle types this filament has values for. Some TPU profiles know one more type than the printer's other filaments.
+            kinds = p.get("filament_extruder_variant", []); kinds = kinds if isinstance(kinds, list) and len(kinds) > own else t["filament_extruder_variant"]
             for k, l in per.items():
                 v = p.get(k, t[k][:l]); v = v if isinstance(v, list) else [v]
+                if k == "filament_extruder_variant": s[k] = kinds; continue
+                if l == own > 1: l = len(kinds)
                 s[k] = v if len(v) == l else (v * l)[:l] if len(v) in (1, l) or len(v) < l else v[:l]
             s["filament_settings_id"], s["filament_ids"] = [n], [p.get("filament_id", "")]
             if base is None: base = s; out["filamentBase"] = s
@@ -157,7 +165,7 @@ def main():
         o = build(model, T, X); slug = model.replace("Bambu Lab ", "").lower().replace(" ", "-")
         json.dump(o, open(f"{data}/{slug}.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
         index.append({"slug": slug, "name": model})
-        print(model, os.path.getsize(f"{data}/{slug}.json") // 1024, "KB", "E", o["extruders"], "V", o["variants"], "F", o["perFilament"]["filament_max_volumetric_speed"], "reach", o["reach"],
+        print(model, os.path.getsize(f"{data}/{slug}.json") // 1024, "KB", "E", o["extruders"], "reach", o["reach"],
               {nz: [p["name"].split(" @")[0] for p in v["processes"].values()] for nz, v in o["nozzles"].items()}, {nz: len(v["filaments"]) for nz, v in o["nozzles"].items()})
     json.dump(index, open(f"{data}/index.json", "w"), indent=1)
 

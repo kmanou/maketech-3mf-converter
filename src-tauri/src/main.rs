@@ -2,7 +2,7 @@
 // Desktop shell: the same web app, plus what a web page cannot do:
 // choose where to save, slice with the installed Bambu Studio, open the result in it, and open links.
 use std::{fs, path::{Path, PathBuf}, process::{Command, Stdio}, sync::atomic::{AtomicUsize, Ordering}, thread, time::{Duration, Instant}};
-use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::{ipc::{InvokeBody, Request, Response}, AppHandle, Manager};
 
 /// Goes up when the user stops the running checks.
 static STOPS: AtomicUsize = AtomicUsize::new(0);
@@ -34,11 +34,31 @@ fn file_name(raw: &str) -> String {
     String::from_utf8_lossy(&out).chars().map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { '_' } else { c }).collect()
 }
 
+fn suggested(req: &Request<'_>) -> String { file_name(req.headers().get("x-name").and_then(|v| v.to_str().ok()).unwrap_or("model.3mf")) }
+
+/// A name that is not taken yet: "a.3mf", "a (2).3mf", ...
+fn free_path(dir: &Path, name: &str) -> PathBuf {
+    let stem = name.strip_suffix(".3mf").unwrap_or(name);
+    (1..).map(|n| dir.join(if n == 1 { format!("{stem}.3mf") } else { format!("{stem} ({n}).3mf") })).find(|p| !p.exists()).unwrap()
+}
+
+/// Saves the project in Documents\MakeTech 3MF and opens it in Bambu Studio. It is never sent to a printer.
+#[tauri::command]
+async fn open_project(app: AppHandle, req: Request<'_>) -> Result<String, String> {
+    let exe = studio().ok_or("noStudio")?;
+    let dir = app.path().document_dir().map_err(|e| e.to_string())?.join("MakeTech 3MF");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = free_path(&dir, &suggested(&req));
+    fs::write(&path, body(&req)?).map_err(|e| e.to_string())?;
+    Command::new(exe).arg(&path).spawn().map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// Asks where to save. Returns the path, or null when the user cancels.
 #[tauri::command]
 async fn save_file(req: Request<'_>) -> Result<Option<String>, String> {
-    let name = file_name(req.headers().get("x-name").and_then(|v| v.to_str().ok()).unwrap_or("model.3mf"));
-    let ext = if name.ends_with(".zip") { "zip" } else { "3mf" };
+    let name = suggested(&req);
+    let ext = if name.ends_with(".zip") { "zip" } else if name.ends_with(".pdf") { "pdf" } else { "3mf" };
     let data = body(&req)?.to_vec();
     let Some(file) = rfd::AsyncFileDialog::new().set_file_name(&name).add_filter(ext, &[ext]).save_file().await else { return Ok(None) };
     fs::write(file.path(), data).map_err(|e| e.to_string())?;
@@ -99,7 +119,7 @@ fn open_link(url: String) -> Result<(), String> {
 }
 
 fn main() {
-    tauri::Builder::default().invoke_handler(tauri::generate_handler![save_file, slice, cancel_slice, open_in_studio, open_link])
+    tauri::Builder::default().invoke_handler(tauri::generate_handler![save_file, open_project, slice, cancel_slice, open_in_studio, open_link])
         .run(tauri::generate_context!()).expect("could not start");
 }
 
@@ -116,6 +136,13 @@ mod tests {
     fn reasons() {
         assert_eq!(super::reason(r#"{"return_code":-102,"error_string":"No."}"#).as_deref(), Some("slice:No."));
         assert_eq!(super::reason(r#"{"return_code":0,"error_string":"Success."}"#), None);
+    }
+    #[test]
+    fn free_names() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(super::free_path(d.path(), "a.3mf"), d.path().join("a.3mf"));
+        std::fs::write(d.path().join("a.3mf"), "x").unwrap();
+        assert_eq!(super::free_path(d.path(), "a.3mf"), d.path().join("a (2).3mf"));
     }
     #[test]
     fn names() {

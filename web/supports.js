@@ -38,12 +38,24 @@ function raster(T, k, G, hit) {
   }
 }
 
-/** Support shapes under the flagged areas. Vertex kinds: 1 = other material, 2 = support. */
-export function supportShapes(mesh, area, { swap, bottom, plateOnly }) {
-  const { tris: T, flags } = area, B = mesh.box, p = [], f = []; if (!flags.includes(1)) return { p, f };
+/** Grid cells under the flagged areas, with the height each support column starts and ends at. */
+function columns({ tris: T, flags }, B) {
   const s = Math.min(1.5, Math.max(0.4, Math.max(B[3] - B[0], B[4] - B[1]) / 250)), G = { x: B[0], y: B[1], s, w: Math.ceil((B[3] - B[0]) / s) + 1, h: Math.ceil((B[4] - B[1]) / s) + 1 }, cols = new Map();
   for (let i = 0; i < flags.length; i++) if (flags[i]) raster(T, i * 9, G, (c, z) => { if (z < B[2] + 0.4) return; let l = cols.get(c); if (!l) cols.set(c, l = []); if (!l.some(q => Math.abs(q.top - z) < 0.5)) l.push({ top: z, base: B[2] }); });
   for (let k = 0; k < T.length; k += 9) raster(T, k, G, (c, z) => { const l = cols.get(c); if (l) for (const q of l) if (z < q.top - 0.3 && z > q.base) q.base = z; });
+  return { cols, G, s };
+}
+/** Area (mm²) of support that stands on the model itself instead of the build plate. */
+export function standsOnModel(mesh, area) {
+  if (!area.flags.includes(1)) return 0;
+  const { cols, s } = columns(area, mesh.box); let n = 0; for (const l of cols.values()) for (const q of l) if (q.base > mesh.box[2] + 0.3) n++;
+  return n * s * s;
+}
+
+/** Support shapes under the flagged areas. Vertex kinds: 1 = other material, 2 = support. */
+export function supportShapes(mesh, area, { swap, bottom, plateOnly }) {
+  const B = mesh.box, p = [], f = []; if (!area.flags.includes(1)) return { p, f };
+  const { cols, G, s } = columns(area, B);
   const slab = Math.max(0.4, s * 1.2), step = Math.max(2, Math.round(2.4 / s)), side = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   const quad = (a, b, c, d, k) => { p.push(...a, ...b, ...c, ...a, ...c, ...d); f.push(k, k, k, k, k, k); };
   const box = (x, y, z0, z1, k, joined) => {

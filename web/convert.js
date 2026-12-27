@@ -2,6 +2,7 @@
 // Same code in the browser, in the desktop app and in node (tests).
 // Messages are returned as [key, params] and translated in i18n.js.
 import { paintedSlots } from "./colors.js";
+import { supportAreas, standsOnModel } from "./supports.js";
 const enc = new TextEncoder(), dec = new TextDecoder();
 const clone = o => JSON.parse(JSON.stringify(o));
 
@@ -29,6 +30,7 @@ export async function text(files, name) {
   const e = files.get(name); if (!e) return null;
   return dec.decode(e.method === 0 ? e.raw : await pipe(e.raw, new DecompressionStream("deflate-raw")));
 }
+export async function bytesOf(files, name) { const e = files.get(name); return !e ? null : e.method === 0 ? e.raw : pipe(e.raw, new DecompressionStream("deflate-raw")); }
 export async function put(files, name, str) {
   const b = typeof str === "string" ? enc.encode(str) : str;
   files.set(name, { method: 8, crc: crc32(b), usize: b.length, raw: await pipe(b, new CompressionStream("deflate-raw")) });
@@ -64,7 +66,7 @@ function mul(a, b) {
 function parseModel(xml) {
   const objects = {};
   for (const m of xml.matchAll(/<object\b([^>]*)>([\s\S]*?)<\/object>/g)) {
-    const a = attrs(m[1]), o = objects[a.id] = { comps: [] }, body = m[2];
+    const a = attrs(m[1]), o = objects[a.id] = { comps: [], name: unesc(a.name ?? "") }, body = m[2];
     if (body.includes("<vertices")) {
       const v = [], t = [], paint = [];
       for (const q of body.matchAll(/<vertex\b([^>]*)>/g)) { const x = attrs(q[1]); v.push(+x.x, +x.y, +x.z); }
@@ -90,7 +92,7 @@ async function loadMeshes(files) {
     }
     for (const c of o.comps) await walk(c.path ? await get(c.path) : model, c.id, mul(c.m, m), tris, paint);
   };
-  for (const it of root.items) { const tris = [], paint = []; await walk(root, it.id, it.m, tris, paint); out.push({ id: it.id, m: it.m, printable: it.printable, tris: Float64Array.from(tris), paint }); }
+  for (const it of root.items) { const tris = [], paint = []; await walk(root, it.id, it.m, tris, paint); out.push({ id: it.id, label: root.objects[it.id]?.name ?? "", m: it.m, printable: it.printable, tris: Float64Array.from(tris), paint }); }
   return out;
 }
 function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; }
@@ -132,6 +134,7 @@ function measure(tris) {
 /* ---------- Analysis ---------- */
 const META = /<metadata key="([^"]+)" value="([^"]*)"\s*\/>/g;
 const unesc = s => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+const escX = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const FIT = /thread|screw|bolt|\bnut\b|gear|dovetail|clip|snap|hinge|insert|per side|tolerance|bearing/i;
 
 export async function analyze(files) {
@@ -152,7 +155,7 @@ export async function analyze(files) {
   for (const m of custom.matchAll(/extruder="(\d+)"/g)) if (+m[1]) slots.add(+m[1]);
   if (painted) for (let i = 1; i <= nSrc; i++) if (!paintSlots || paintSlots.has(i)) slots.add(i);
   const used = [...slots].filter(s => s <= nSrc).sort((a, b) => a - b); if (!used.length) used.push(1);
-  for (const m of meshes) Object.assign(m, measure(m.tris), { name: objs.find(o => o.id === m.id)?.name ?? "" });
+  for (const m of meshes) Object.assign(m, measure(m.tris), { name: objs.find(o => o.id === m.id)?.name || m.label });
   const sup = cfg.enable_support === "1" || objs.some(o => o.kv.enable_support === "1");
   const info = { cfg, ms, objs, meshes, used, painted, paintedSup, nSrc, sup, custom: !!custom, types: [...new Set(used.map(s => cfg.filament_type?.[s - 1]).filter(Boolean))] };
   info.advice = advise(info);
@@ -197,31 +200,71 @@ export function contactsFor(D, nz, f) {
 }
 /** Contact material to use: the wanted one if it suits f, otherwise the best one, or null. */
 export function interfaceFor(D, nz, f, want) { const l = contactsFor(D, nz, f); return l.includes(want) ? want : l[0] ?? null; }
+/* Nozzle types, in Bambu Studio's own numbering */
+const TYPES = ["Standard", "High Flow", "Hybrid", "TPU High Flow", "TPU285", "E3D High Flow"], bare = v => v.replace(/^(Direct Drive|Bowden) /, "");
+export const sizesOf = D => Object.keys(D.nozzles).sort();
+/** Nozzle positions of a printer: [{ ext: extruder number, types: possible types, std: usual type }]. More than two = it changes nozzles by itself. */
+export function headsOf(D, nz) {
+  const T = { ...D.template, ...D.nozzles[nz].template }, usual = T.default_nozzle_volume_type, out = [];
+  T.extruder_variant_list.forEach((l, e) => { const n = +(T.extruder_max_nozzle_count?.[e] ?? 1) || 1, types = l.split(",").map(bare); for (let i = 0; i < n; i++) out.push({ ext: e + 1, types }); });
+  out.forEach((h, i) => { const u = usual.length === out.length ? usual[i] : usual[h.ext - 1]; h.std = h.types.includes(u) ? u : h.types[0]; });
+  return out;
+}
+/** Chosen types made valid for this printer and size. "" = empty position, only where there are several. */
+export function typesFor(D, nz, want, highFlow) {
+  const H = headsOf(D, nz); return H.map((h, i) => want?.length === H.length && (h.types.includes(want[i]) || want[i] === "" && H.length > 2) ? want[i] : highFlow && h.types.includes("High Flow") ? "High Flow" : h.std);
+}
+/** Types fitted on one extruder. */
+const fitted = (D, nz, types, ext) => headsOf(D, nz).map((h, i) => h.ext === ext ? types[i] : "").filter(Boolean);
+const knows = (D, nz, f, t) => filSet(D, nz, f).filament_extruder_variant.some(v => bare(v) === t);
+/** The fitted type a filament would use on an extruder, or null when none suits it. */
+export function typeFor(D, nz, types, f, ext) { const l = fitted(D, nz, types, ext).filter(t => knows(D, nz, f, t)); return matOf(f) === "TPU" ? l.find(t => t.startsWith("TPU")) ?? l[0] ?? null : l[0] ?? null; }
 /** Which nozzle prints what: 1 = left, 2 = right. fixed: chosen by the user and possible with these filaments. */
-export function sidesFor(D, nz, f, iface, want) {
+export function sidesFor(D, nz, f, iface, want, types = typesFor(D, nz)) {
   if (D.extruders < 2) return { main: 1, other: 1, fixed: false, refused: false };
-  const can = (x, e) => !x || (+(filSet(D, nz, x).filament_printable?.[0] ?? 3) >> (e - 1) & 1) === 1, w = { left: 1, right: 2 }[want];
-  const ok = !!w && can(f, w) && can(iface, 3 - w), main = ok ? w : D.master;
+  const can = (x, e) => !x || !!typeFor(D, nz, types, x, e) && (+(filSet(D, nz, x).filament_printable?.[0] ?? 3) >> (e - 1) & 1) === 1, w = { left: 1, right: 2 }[want];
+  const ok = !!w && can(f, w) && can(iface, 3 - w), best = can(f, D.master) || !can(f, 3 - D.master) ? D.master : 3 - D.master, main = ok ? w : best;
   return { main, other: 3 - main, fixed: ok, refused: !!w && !ok };
 }
 const filSet = (D, nz, name) => ({ ...D.filamentBase, ...D.nozzles[nz].filaments[name] });
 /** Speed (mm/s) at which the filament reaches its flow limit. */
 export function flowInfo(D, o) {
-  const N = D.nozzles[o.nozzle], c = { ...D.template, ...N.template, ...procOf(D, o.nozzle, o.mode).set }, h = o.highFlow && D.highFlow ? 1 : 0;
-  const at = (v, i) => +(Array.isArray(v) ? v[i] ?? v[0] : v), flow = +o.maxFlow || at(filSet(D, o.nozzle, o.filament).filament_max_volumetric_speed, h);
-  return { flow, cap: Math.round(flow / (+c.inner_wall_line_width * +c.layer_height)), want: at(c.inner_wall_speed, h), layer: +c.layer_height };
+  const N = D.nozzles[o.nozzle], c = { ...D.template, ...N.template, ...procOf(D, o.nozzle, o.mode).set }, types = typesFor(D, o.nozzle, o.types, o.highFlow), main = sidesFor(D, o.nozzle, o.filament, null, o.side, types).main;
+  const at = (v, i) => +(Array.isArray(v) ? v[i] ?? v[0] : v), type = typeFor(D, o.nozzle, types, o.filament, main) ?? "Standard", F = filSet(D, o.nozzle, o.filament), pre = c.extruder_type[main - 1] + " " + type;
+  const flow = +o.maxFlow || at(F.filament_max_volumetric_speed, Math.max(0, F.filament_extruder_variant.indexOf(pre))), h = c.print_extruder_variant.findIndex((v, i) => v === pre && +c.print_extruder_id[i] === main);
+  return { flow, cap: Math.round(flow / (+c.inner_wall_line_width * +c.layer_height)), want: at(c.inner_wall_speed, Math.max(0, h)), layer: +c.layer_height };
 }
 
-// o: {nozzle, filament, mode, support:"author|tree|normal|off", swap, bottom, highFlow, maxFlow}
+/* What each reported problem changes in a new file */
+export const PROBLEMS = ["loose", "stuck", "rough", "strings", "corners"];
+const HOT = { PLA: 65, PETG: 80, ABS: 110, ASA: 110, TPU: 45 };
+/** Changes config c for one problem. Returns [[label, value]] and the filament keys it touched. */
+function repair(c, problem, { mtl, swap, supOn, nModel, F }) {
+  const done = [], fil = [], cap = (k, v) => { c[k] = [c[k]].flat().map(x => String(Math.min(+x, v))); }, brim = () => { Object.assign(c, { brim_type: "outer_only", brim_width: "8" }); done.push(["fxBrim", "8 mm"]); };
+  const temps = (keys, f) => { for (const k of keys) if (Array.isArray(c[k])) { const n = c[k].length / (c[k].length % F ? 1 : F); c[k] = c[k].map((v, i) => i < nModel * (n === c[k].length ? 1 : F) && +v > 0 ? String(f(+v, i)) : v); fil.push(k); } };
+  if (problem === "loose") { cap("initial_layer_speed", 20); cap("initial_layer_infill_speed", 30); done.push(["fxFirst", "20 / 30 mm/s"]); brim(); }
+  if (problem === "corners") { brim(); temps(Object.keys(c).filter(k => /_plate_temp(_initial_layer)?$/.test(k)), v => Math.max(v, Math.min(v + 5, HOT[mtl]))); done.push(["fxBed", "+5 °C"]); }
+  if (problem === "strings") { const low = c.nozzle_temperature_range_low ?? []; temps(["nozzle_temperature"], v => Math.max(v - 5, +low[0] || 0)); done.push(["fxTemp", "−5 °C"]); }
+  if ((problem === "stuck" || problem === "rough") && supOn) {
+    if (problem === "stuck") { const g = swap ? 0.1 : Math.min(0.35, Math.round((+c.support_top_z_distance + 0.05) * 100) / 100); c.support_top_z_distance = String(g); done.push(["fxGap", `${g} mm`]); }
+    if (swap) { c.support_interface_top_layers = "3"; done.push(["fxLayers", "3"]); }
+    if (problem === "rough") { cap("support_interface_speed", 40); done.push(["fxIface", "40 mm/s"]); }
+  }
+  return { done, fil };
+}
+
+// o: {nozzle, types, filament, mode, support:"author|tree|normal|off", swap, bottom, maxFlow, problem}
 export async function convert(files, info, D, o) {
-  const N = D.nozzles[o.nozzle], E = D.extruders, V = D.variants, F = D.perFilament.filament_max_volumetric_speed, [W, H] = D.bed, hf = o.highFlow && D.highFlow;
+  const N = D.nozzles[o.nozzle], E = D.extruders, [W, H] = D.bed, types = typesFor(D, o.nozzle, o.types, o.highFlow);
   const src = info.cfg, warn = [], kept = [], c = { ...clone(D.template), ...clone(N.template) }, sameModel = src.printer_model === D.name, same = sameModel && src.nozzle_diameter?.[0] === o.nozzle;
   const nzChanged = !!src.nozzle_diameter && src.nozzle_diameter[0] !== o.nozzle;
   const mtl = matOf(o.filament);
   // 1. machine + process profile
   const printer = `${D.name} ${o.nozzle} nozzle`, proc = procOf(D, o.nozzle, o.mode), rep = (n, v) => Array(n).fill(v);
   Object.assign(c, clone(proc.set), { printer_settings_id: printer, print_compatible_printers: [printer], print_settings_id: proc.name });
-  if (hf) Object.assign(c, { nozzle_volume_type: rep(E, "High Flow"), extruder_nozzle_volume_type: rep(E, "High Flow") }, ...["extruder_nozzle_stats", "extruder_nozzle_stats_new"].filter(k => c[k]?.length).map(k => ({ [k]: c[k].map(v => v.replace("Standard", "High Flow")) })));
+  const V = c.print_extruder_variant.length, on = rep(E, 0).map((_, e) => fitted(D, o.nozzle, types, e + 1)), kindOf = l => new Set(l).size > 1 ? "Hybrid" : l[0] ?? "Standard";
+  c.nozzle_volume_type = on.map(kindOf); c.extruder_nozzle_volume_type = types.map(t => t || "Standard");
+  for (const k of ["extruder_nozzle_stats", "extruder_nozzle_stats_new"]) if (c[k]?.length) c[k] = on.map(l => [...new Set(l)].map(t => `${t}#${l.filter(x => x === t).length}`).join("|") || "Standard#0");
   const preset = clone(c), variant = new Set(D.variantKeys), valid = new Set(D.processKeys);
   const fit = (k, v) => variant.has(k) ? (Array.isArray(v) && v.length === V ? v : Array(V).fill(String(Array.isArray(v) ? v[0] : v))) : Array.isArray(v) && !Array.isArray(c[k]) ? v[0] : v;
   // 2. what the author changed
@@ -230,7 +273,9 @@ export async function convert(files, info, D, o) {
     if (!valid.has(k) && !STRUCT.includes(k) || src[k] == null || !(k in c) || k === "layer_height" || SUPIF.includes(k) || isWidth(k) || isSpeed(k) && !same) continue;
     const v = fit(k, src[k]); if (!eq(v, c[k])) { c[k] = v; kept.push(k); }
   }
-  const loops = n => o.nozzle === "0.6" && src.nozzle_diameter?.[0] === "0.4" && +n > 2 ? String(Math.max(2, Math.ceil(n * 0.42 / 0.62))) : String(n);
+  // Same wall thickness with another line width.
+  const lw = (+src.nozzle_diameter?.[0] + 0.02) / (+o.nozzle + 0.02), loops = n => lw < 1 && +n > 2 ? String(Math.max(2, Math.ceil(n * lw))) : lw > 1 && +n > 0 ? String(Math.min(12, Math.round(n * lw))) : String(n);
+  const [hLo, hHi] = { 0.2: [0.06, 0.14], 0.4: [0.08, 0.28], 0.6: [0.18, 0.42], 0.8: [0.24, 0.56] }[o.nozzle], heightIn = v => +v < hLo ? String(hLo) : +v > hHi ? String(hHi) : v;
   c.wall_loops = loops(c.wall_loops);
   // 3. outer wall speed
   const outer = OUTER[o.mode]; if (outer) c.outer_wall_speed = c.outer_wall_speed.map(v => String(Math.min(+v, +outer)));
@@ -245,16 +290,28 @@ export async function convert(files, info, D, o) {
   // 5. filaments
   const nModel = Math.max(...info.used), names = Array(nModel).fill(o.filament); if (swap) names.push(iface);
   const n = names.length, sets = names.map(f => filSet(D, o.nozzle, f));
-  for (const k of Object.keys(D.perFilament)) c[k] = sets.flatMap(s => s[k]);
-  const side = sidesFor(D, o.nozzle, o.filament, swap ? iface : null, o.side), main = String(side.main), other = String(side.other), mapMode = side.fixed ? "Manual" : "Auto For Flush";
+  for (const k of D.perFilament) c[k] = sets.flatMap(s => s[k]);
+  const kinds = sets.map(s => s.filament_extruder_variant.length), F = kinds[0];
+  const side = sidesFor(D, o.nozzle, o.filament, swap ? iface : null, o.side, types), main = String(side.main), other = String(side.other), mapMode = side.fixed ? "Manual" : "Auto For Flush";
   if (side.refused) warn.push(["sideNo", { f: o.filament }]);
+  for (const [f, e] of [[o.filament, side.main], ...(swap ? [[iface, side.other]] : [])]) if (!typeFor(D, o.nozzle, types, f, e)) warn.push(["typeNo", { f, t: [...new Set(on[e - 1])].join(", ") || "–" }]);
+  const vmap = names.map((f, i) => { const e = swap && i === n - 1 ? side.other : side.main; return String(Math.max(0, TYPES.indexOf(typeFor(D, o.nozzle, types, f, e) ?? on[e - 1][0]))); });
   const col = Array.from({ length: n }, (_, i) => swap && i === n - 1 ? (/^#(F|E|D)/i.test(src.filament_colour?.[0] ?? "") ? "#F08C46" : "#FFFFFF") : src.filament_colour?.[i] || "#8E9089");
   Object.assign(c, { filament_colour: col, filament_multi_colour: [...col], filament_colour_type: Array(n).fill("0"), default_filament_colour: Array(n).fill(""), filament_diameter_map: Array(n).fill(o.nozzle), filament_nozzle_map: Array(n).fill("0"),
-    filament_map: names.map((_, i) => swap && i === n - 1 ? other : main), filament_volume_map: Array(n).fill(hf ? "1" : "0"), filament_self_index: names.flatMap((_, i) => Array(F).fill(String(i + 1))),
+    filament_map: names.map((_, i) => swap && i === n - 1 ? other : main), filament_volume_map: vmap, filament_self_index: names.flatMap((_, i) => Array(kinds[i]).fill(String(i + 1))),
     flush_volumes_vector: Array(2 * n).fill("140"), flush_volumes_matrix: Array.from({ length: E * n * n }, (_, i) => { const a = Math.floor(i / n) % n, b = i % n; return a === b ? "0" : names[a] === names[b] ? "450" : "650"; }) });
   if (+o.maxFlow > 0) for (let i = 0; i < nModel; i++) for (let j = 0; j < F; j++) c.filament_max_volumetric_speed[i * F + j] = String(+o.maxFlow);
   if (swap) Object.assign(c, { support_filament: "0", support_interface_filament: String(n), support_interface_top_layers: "2", support_interface_bottom_layers: o.bottom ? "2" : "0", support_top_z_distance: "0", support_bottom_z_distance: o.bottom ? "0" : c.support_bottom_z_distance,
     support_interface_spacing: "0", support_bottom_interface_spacing: o.bottom ? "0" : c.support_bottom_interface_spacing, support_interface_pattern: "rectilinear_interlaced", independent_support_layer_height: "0", support_interface_not_for_body: "1", enable_prime_tower: "1" });
+  const fixed = o.problem ? repair(c, o.problem, { mtl, swap, supOn, nModel, F }) : { done: [], fil: [] };
+  // Tree supports never get contact layers at their base. Parts whose support stands on the model use normal supports instead.
+  const toNormal = new Map(), gapBack = String(preset.support_bottom_z_distance);
+  if (swap && o.bottom) for (const m of info.meshes) {
+    const kv = supKind === "author" ? info.objs.find(x => x.id === m.id)?.kv ?? {} : {}, get = k => kv[k] ?? c[k], type = get("support_type") ?? ""; if (get("enable_support") !== "1" || !type.startsWith("tree") || toNormal.has(m.id)) continue;
+    const area = m.tris.length && get("support_on_build_plate_only") !== "1" ? standsOnModel(m, supportAreas(m, /manual/.test(type) ? "paint" : "hang", +get("support_threshold_angle") || 30)) : 0;
+    toNormal.set(m.id, area > 25 ? type.replace("tree", "normal") : "");
+  }
+  const switched = [...toNormal].filter(q => q[1]).map(([id]) => info.objs.find(x => x.id === id)?.name || info.meshes.find(m => m.id === id)?.name || `#${id}`); if (switched.length) warn.push(["treeBase", { names: switched.slice(0, 3).join(", ") + (switched.length > 3 ? ` +${switched.length - 3}` : "") }]);
   // 6. build plate
   const mt = matOf(o.filament), bed = src.curr_bed_type, coldBad = mt !== "PLA" || swap;
   c.curr_bed_type = bed && !(coldBad && /cool|supertack/i.test(bed)) ? bed : "Textured PEI Plate";
@@ -264,7 +321,7 @@ export async function convert(files, info, D, o) {
   let ms = info.ms, model = await text(files, "3D/3dmodel.model");
   const srcP = info.groups.length, srcCols = Math.ceil(Math.sqrt(srcP)), groups = info.groups.map(g => [...g]), from = groups.map((_, i) => i);
   // The prime tower needs one layer height per plate, so other heights move to their own plate.
-  const heightOf = i => { const v = info.objs.find(x => x.id === info.meshes[i].id)?.kv.layer_height; return !v ? +c.layer_height : o.nozzle === "0.6" ? Math.max(0.18, +v) : +v; }, moved = [];
+  const heightOf = i => { const v = info.objs.find(x => x.id === info.meshes[i].id)?.kv.layer_height; return +(v ? heightIn(v) : c.layer_height); }, moved = [];
   if (swap || info.used.length > 1) for (let p = 0; p < srcP; p++) {
     const by = new Map(); for (const i of groups[p]) by.set(heightOf(i), [...by.get(heightOf(i)) ?? [], i]);
     if (by.size < 2) continue;
@@ -319,17 +376,20 @@ export async function convert(files, info, D, o) {
   if (!/xmlns:BambuStudio=/.test(model)) model = model.replace(/<model\b/, '<model xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"');
   // 8. per-object settings
   const heights = new Set();
-  if (!ms) ms = `<?xml version="1.0" encoding="UTF-8"?>\n<config>\n${[...new Set(info.meshes.map(m => m.id))].map(id => `  <object id="${id}">\n    <metadata key="name" value="object_${id}"/>\n    <metadata key="extruder" value="1"/>\n  </object>`).join("\n")}\n  <plate>\n    <metadata key="plater_id" value="1"/>\n    <metadata key="locked" value="false"/>\n${(() => { const k = {}; return info.meshes.map(m => `    <model_instance>\n      <metadata key="object_id" value="${m.id}"/>\n      <metadata key="instance_id" value="${k[m.id] = (k[m.id] ?? -1) + 1}"/>\n    </model_instance>`).join("\n"); })()}\n  </plate>\n</config>\n`;
-  ms = ms.replace(/<object id="[\s\S]*?<\/object>/g, ob => {
+  if (!ms) ms = `<?xml version="1.0" encoding="UTF-8"?>\n<config>\n${[...new Set(info.meshes.map(m => m.id))].map(id => `  <object id="${id}">\n    <metadata key="name" value="${escX(info.meshes.find(m => m.id === id).label || `object_${id}`)}"/>\n    <metadata key="extruder" value="1"/>\n  </object>`).join("\n")}\n  <plate>\n    <metadata key="plater_id" value="1"/>\n    <metadata key="locked" value="false"/>\n${(() => { const k = {}; return info.meshes.map(m => `    <model_instance>\n      <metadata key="object_id" value="${m.id}"/>\n      <metadata key="instance_id" value="${k[m.id] = (k[m.id] ?? -1) + 1}"/>\n    </model_instance>`).join("\n"); })()}\n  </plate>\n</config>\n`;
+  ms = ms.replace(/<object id="(\d+)"[\s\S]*?<\/object>/g, (ob, id) => {
     let h = c.layer_height;
     ob = ob.replace(/[ \t]*<metadata key="([^"]+)" value="([^"]*)"\s*\/>\r?\n?/g, (s, k, v) => {
       if (swap && SUPIF.includes(k) || supKind !== "author" && SUPKIND.includes(k) || nzChanged && isWidth(k) || !same && isSpeed(k)) return "";
       const set = x => s.replace(/value="[^"]*"/, `value="${x}"`);
-      if (k === "layer_height") { h = o.nozzle === "0.6" && +v < 0.18 ? "0.18" : v; return set(h); }
+      if (k === "layer_height") { h = heightIn(v); return set(h); }
+      if (toNormal.get(id) && (k === "support_type" || k === "support_style") || o.problem && fixed.done.some(q => q[0] === "fxBrim") && k.startsWith("brim_")) return "";
       if (k === "wall_loops") return set(loops(v));
       if (variant.has(k) && v.split(",").length !== V) return set(Array(V).fill(v.split(",")[0]).join(","));
       return s;
     });
+    const add = toNormal.get(id) ? [["support_type", toNormal.get(id)], ["support_style", "default"]] : toNormal.has(id) ? [["support_bottom_z_distance", gapBack]] : [];
+    if (add.length) ob = ob.replace(/^<object id="\d+"[^>]*>/, s => s + add.map(([k, v]) => `\n    <metadata key="${k}" value="${v}"/>`).join(""));
     heights.add(+h); return ob;
   });
   moved.forEach((g, q) => {
@@ -343,8 +403,8 @@ export async function convert(files, info, D, o) {
   ms = ms.replace(/<plate>[\s\S]*?<\/plate>/g, pl => need.reduce((q, [k, v]) => q.includes(`key="${k}"`) ? q : q.replace("<plate>", `<plate>\n    <metadata key="${k}" value="${v}"/>`), pl).replace(/(key="filament_maps" value=")[^"]*/, "$1" + maps).replace(/(key="filament_volume_maps" value=")[^"]*/, "$1" + vm).replace(/(key="filament_map_mode" value=")[^"]*/, "$1" + mapMode).replace(/[ \t]*<metadata key="gcode_file"[^>]*>\r?\n?/g, ""));
   c.filament_map_mode = mapMode;
   // 9. differences from the official profile, so Bambu Studio can show them
-  const changed = D.processKeys.concat("support_bottom_interface_spacing", "independent_support_layer_height", "support_interface_not_for_body").filter((k, i, a) => a.indexOf(k) === i && !(k in D.perFilament) && !eq(c[k], preset[k])).sort();
-  c.different_settings_to_system = [changed.join(";"), ...names.map((_, i) => +o.maxFlow > 0 && i < nModel ? "filament_max_volumetric_speed" : ""), ""];
+  const changed = D.processKeys.concat("support_bottom_interface_spacing", "independent_support_layer_height", "support_interface_not_for_body").filter((k, i, a) => a.indexOf(k) === i && !D.perFilament.includes(k) && !eq(c[k], preset[k])).sort();
+  c.different_settings_to_system = [changed.join(";"), ...names.map((_, i) => i < nModel ? [...(+o.maxFlow > 0 ? ["filament_max_volumetric_speed"] : []), ...fixed.fil].sort().join(";") : ""), ""];
   if (c.inherits_group) c.inherits_group = Array(n + 2).fill("");
   if (info.types.length > 1) warn.push(["mixedMats", { mats: info.types.join(", "), mat: mt }]);
   if (info.used.length > 1 && swap) warn.push(["multicolor"]);
@@ -353,5 +413,5 @@ export async function convert(files, info, D, o) {
   const out = new Map(files);
   for (const k of [...out.keys()]) if (/^Metadata\/(plate_\d+\.(gcode|gcode\.md5|json)|filament_sequence\.json|slice_info\.config|(filament|process|machine)_settings_\d+\.config)$/.test(k)) out.delete(k);
   await put(out, "3D/3dmodel.model", model); await put(out, "Metadata/model_settings.config", ms); await put(out, "Metadata/project_settings.config", JSON.stringify(c, null, 4));
-  return { blob: writeZip(out), cfg: c, warn, kept, changed, names, swap, supOn, plates: P, heights: [...heights] };
+  return { blob: writeZip(out), cfg: c, warn, kept, changed, names, swap, supOn, plates: P, heights: [...heights], fixed: fixed.done };
 }

@@ -19,7 +19,7 @@ export function createPreview(canvas) {
     queued = false; const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.min(devicePixelRatio || 1, 2); if (!w || !h) return;
     if (canvas.width !== Math.round(w * d) || canvas.height !== Math.round(h * d)) { canvas.width = Math.round(w * d); canvas.height = Math.round(h * d); }
     gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); if (!n) return;
-    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), D = R * 2.15 / zoom / Math.min(1, w / h), f = 2.4, near = Math.max(D - R * 2.5, R * 0.01), far = D + R * 3;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), D = R * 2.15 / zoom / Math.min(1, w / h * 0.82), f = 2.4, near = Math.max(D - R * 2.5, R * 0.01), far = D + R * 3;
     // rows of the view rotation: right, up, towards the viewer (z is up in the model)
     const X = [cy, sy, 0], Y = [-sp * sy, sp * cy, cp], Z2 = [sy * cp, -cy * cp, sp], dot = a => -(a[0] * C[0] + a[1] * C[1] + a[2] * C[2]);
     gl.uniformMatrix4fv(U("v"), false, [X[0], Y[0], Z2[0], 0, X[1], Y[1], Z2[1], 0, X[2], Y[2], Z2[2], 0, dot(X), dot(Y), dot(Z2) - D, 1]);
