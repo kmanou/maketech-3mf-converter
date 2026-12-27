@@ -1,10 +1,10 @@
-name: Windows app
+name: Release
 on:
   push: { tags: ["v*"] }
   workflow_dispatch:
-permissions: { contents: write }
+permissions: { contents: read }
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,10 +17,21 @@ jobs:
           mkdir out
           cp src-tauri/target/release/bundle/nsis/*-setup.exe out/MakeTech-3MF-Converter-setup.exe
           cp src-tauri/target/release/maketech-3mf-converter.exe out/MakeTech-3MF-Converter-portable.exe
-          cd out && sha256sum *.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: out }
-      - if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        env: { GH_TOKEN: "${{ github.token }}" }
+  mac:
+    uses: ./.github/workflows/mac.yml
+  publish:
+    needs: [windows, mac]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: out }
+      - uses: actions/download-artifact@v4
+        with: { name: mac, path: out }
+      - run: cd out && sha256sum *.exe *.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - env: { GH_TOKEN: "${{ github.token }}" }
         run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file RELEASE.md --prerelease
