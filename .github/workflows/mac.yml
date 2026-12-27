@@ -12,7 +12,8 @@ jobs:
       - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - run: cargo test --release
         working-directory: src-tauri
-      - run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app,dmg
+      - id: build
+        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app,dmg
       - name: Collect files
         run: |
           mkdir out
@@ -22,15 +23,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: mac, path: out }
       - name: Test the screens in Safari's engine
+        if: always() && steps.build.outcome == 'success'
         run: |
           python3 -m venv /tmp/v && /tmp/v/bin/pip -q install playwright && /tmp/v/bin/playwright install webkit
           /tmp/v/bin/python tools/ui_test.py webkit
       - name: Slice with Bambu Studio
+        if: always() && steps.build.outcome == 'success'
         run: |
           brew install --cask bambu-studio
           node tools/convert-cli.mjs piece /tmp/piece.3mf
           cd src-tauri && PROJECT=/tmp/piece.3mf cargo test --release -- --ignored --nocapture
       - name: Start the app from the disk image
+        if: always() && steps.build.outcome == 'success'
         run: |
           hdiutil attach out/MakeTech-3MF-Converter-mac.dmg -mountpoint /tmp/dmg -nobrowse
           cp -R /tmp/dmg/*.app /Applications/ && open "/Applications/MakeTech 3MF Converter.app"
