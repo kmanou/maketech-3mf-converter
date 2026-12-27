@@ -38,7 +38,14 @@ jobs:
         run: |
           hdiutil attach out/MakeTech-3MF-Converter-mac.dmg -mountpoint /tmp/dmg -nobrowse
           cp -R /tmp/dmg/*.app /Applications/ && open "/Applications/MakeTech 3MF Converter.app"
-          sleep 12; pgrep -fl maketech-3mf-converter; screencapture -x app.png || true
+          sleep 12; pgrep -fl maketech-3mf-converter; screencapture -x app.png
+          # Reads the picture: the window has to show the app, not an empty page.
+          cat > /tmp/read.swift <<'EOF'
+          import Vision
+          let r = VNRecognizeTextRequest(); try VNImageRequestHandler(url: URL(fileURLWithPath: "app.png")).perform([r])
+          print((r.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n"))
+          EOF
+          swift /tmp/read.swift | tee /tmp/text.txt; grep -q "Which printer" /tmp/text.txt
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: mac-pictures, path: "*.png" }
