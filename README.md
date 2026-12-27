@@ -4,7 +4,7 @@ Drop a `.3mf` model and get a project set up for your own Bambu Lab printer: mat
 
 **[Open it in your browser](https://kmanou.github.io/maketech-3mf-converter/)** · **[Download for Windows](https://github.com/kmanou/maketech-3mf-converter/releases/latest)** · [Ελληνικά](#ελληνικά)
 
-Models are processed on your computer and are not uploaded anywhere.
+Models are processed on your computer and are not uploaded anywhere. The Windows app only reads a small version file from this project's website when it starts.
 
 ## What it does
 
@@ -15,7 +15,9 @@ Models are processed on your computer and are not uploaded anywhere.
 - Keeps the author's own settings, such as wall count and infill, and lists what changes.
 - Shows the model in 3D with its supports (approximate) and the layers in the other material.
 - Converts many files at once and remembers your settings. English and Greek, light and dark.
-- The Windows app can also slice with your installed Bambu Studio to compare real 0.4 and 0.6 print times.
+- Lets you keep, change or merge the colours of a multicolour model, including painted ones.
+- Suggests turning a part when another side needs clearly less support.
+- The Windows app also checks each file with your installed Bambu Studio before saving, compares real 0.4 and 0.6 print times, and tells you when a new version is out.
 
 ## Before you print
 
@@ -53,7 +55,9 @@ An independent project, not affiliated with or endorsed by Bambu Lab.
 - Τα μοντέλα μένουν στον υπολογιστή σου.
 - Οι στρώσεις του support που ακουμπούν το μοντέλο τυπώνονται με άλλο υλικό (PLA με PETG και αντίστροφα), για να ξεκολλάει καθαρά.
 - Προτείνει 0.6 μόνο σε μεγάλα και απλά μοντέλα.
-- Το πρόγραμμα Windows συγκρίνει πραγματικούς χρόνους για 0.4 και 0.6 με το Bambu Studio που έχεις.
+- Κρατάς, αλλάζεις ή ενώνεις τα χρώματα ενός πολύχρωμου μοντέλου.
+- Προτείνει να γυρίσει ένα κομμάτι, όταν έτσι θέλει αισθητά λιγότερο support.
+- Το πρόγραμμα Windows ελέγχει το αρχείο με το Bambu Studio που έχεις πριν το αποθηκεύσει, συγκρίνει χρόνους για 0.4 και 0.6 και ειδοποιεί για νέα έκδοση.
 - Πριν τυπώσεις, άνοιξε το αρχείο στο Bambu Studio, πάτα Slice και δες το preview.
 
 [MakeTech](https://www.maketech.eu)

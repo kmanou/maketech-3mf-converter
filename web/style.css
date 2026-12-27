@@ -79,3 +79,12 @@ input:focus-visible,summary:focus-visible,canvas:focus-visible{outline:2px solid
 @media (max-width:560px){.tools{width:100%}}
 .sub{margin:0 0 10px 26px}.sub select{max-width:100%}
 #sideRow{margin-top:10px}
+#news{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--sel);border:1px solid var(--or);border-radius:10px;padding:10px 14px;margin-bottom:16px}#news span{flex:1 1 220px}
+#colorCard .row{flex-wrap:wrap;margin-top:10px}#colorCard .row>:first-child{flex:none}
+#colorList{list-style:none;margin:0;padding:0}#colorList li{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;border-top:1px solid var(--line);padding:8px 0}
+#colorList input{width:44px;height:34px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}#colorList input:disabled{opacity:.35;cursor:default}
+#colorList small{display:block;color:var(--mut);font-size:13px}#colorList select{width:100%}
+#turns .tip{margin:14px 0 0}#turns .turn{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:8px}#turns .turn button{flex:none}
+#verifyOut .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#colorCard button[aria-pressed=true]{background:var(--sel);border-color:var(--or);font-weight:600}
+@media (max-width:560px){#colorList li{grid-template-columns:44px minmax(0,1fr)}#colorList select{grid-column:2}}

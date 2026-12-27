@@ -12,6 +12,7 @@
 <header><div class="bar"><img src="assets/km-mark-dark-bg.svg" alt="MakeTech"><div class="ttl"><h1>MakeTech 3MF Converter</h1><p data-t="tagline"></p></div>
 <div class="tools"><select id="lang" aria-label="Language / Γλώσσα"></select><button type="button" id="theme"></button></div></div></header>
 <main>
+<div id="news" hidden><span id="newsText"></span><button type="button" id="newsGo" data-t="newsGo"></button><button type="button" id="newsNo" data-t="newsNo"></button></div>
 <div class="grid">
 <div>
 <section class="card">
@@ -37,6 +38,12 @@
 <label class="lab" for="maxFlow" data-t="maxFlow"></label><input type="number" id="maxFlow" min="1" max="60" step="0.5">
 </details>
 </section>
+<section class="card" id="colorCard" hidden>
+<h2 data-t="colors"></h2>
+<p class="hint" data-t="colorsHint"></p>
+<div class="row"><button type="button" id="colFile" data-t="colFile"></button><button type="button" id="colOne" data-t="colOne"></button></div>
+<ul id="colorList"></ul>
+</section>
 <section class="card">
 <h2 data-t="prefs"></h2>
 <div class="row"><select id="prefs"></select><button type="button" id="prefDel" data-t="del"></button></div>
@@ -51,14 +58,16 @@
 <div id="stage"><canvas id="view" tabindex="0" role="img"></canvas><p id="stageMsg"></p></div>
 <label class="check" id="supRow" hidden><input type="checkbox" id="showSup" checked><span data-t="showSup"></span></label>
 <div id="legend"></div>
+<div id="turns"></div>
 </section>
 <section class="card">
 <h2 data-t="changes"></h2>
 <div class="scroll"><table><thead><tr><th data-t="setting"></th><th data-t="before"></th><th data-t="after"></th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="warn"></div>
-<div id="desk" hidden><button type="button" id="check" data-t="check"></button><div id="checkOut" aria-live="polite"></div></div>
+<div id="desk" hidden><label class="check"><input type="checkbox" id="verify"><span data-t="verify"></span></label><button type="button" id="check" data-t="check"></button><div id="checkOut" aria-live="polite"></div></div>
 <button type="button" id="go" disabled></button>
 <p id="msg" aria-live="polite"></p>
+<div id="verifyOut"></div>
 </section>
 </div>
 </div>

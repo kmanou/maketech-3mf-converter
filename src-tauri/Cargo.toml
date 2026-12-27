@@ -1,6 +1,6 @@
 [package]
 name = "maketech-3mf-converter"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 license = "AGPL-3.0-only"
 
@@ -11,6 +11,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 rfd = "0.15"
 tempfile = "3"
+serde_json = "1"
 
 [profile.release]
 strip = true

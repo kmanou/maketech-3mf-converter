@@ -1,8 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// Desktop shell: the same web app, plus three things a web page cannot do:
-// choose where to save, slice with the installed Bambu Studio, and open the result in it.
-use std::{fs, path::{Path, PathBuf}, process::{Command, Stdio}, thread, time::{Duration, Instant}};
+// Desktop shell: the same web app, plus what a web page cannot do:
+// choose where to save, slice with the installed Bambu Studio, open the result in it, and open links.
+use std::{fs, path::{Path, PathBuf}, process::{Command, Stdio}, sync::atomic::{AtomicUsize, Ordering}, thread, time::{Duration, Instant}};
 use tauri::ipc::{InvokeBody, Request, Response};
+
+/// Goes up when the user stops the running checks.
+static STOPS: AtomicUsize = AtomicUsize::new(0);
+const PAGES: [&str; 2] = ["https://github.com/kmanou/maketech-3mf-converter", "https://www.maketech.eu"];
 
 fn studio() -> Option<PathBuf> {
     ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(|k| std::env::var_os(k))
@@ -48,6 +52,16 @@ async fn slice(req: Request<'_>) -> Result<Response, String> {
     tauri::async_runtime::spawn_blocking(move || run_slice(&data)).await.map_err(|e| e.to_string())?.map(Response::new)
 }
 
+#[tauri::command]
+fn cancel_slice() { STOPS.fetch_add(1, Ordering::SeqCst); }
+
+/// Bambu Studio's own error text, when it left one.
+fn reason(json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    if v["return_code"].as_i64()? == 0 { return None }
+    Some(format!("slice:{}", v["error_string"].as_str()?))
+}
+
 fn run_slice(data: &[u8]) -> Result<Vec<u8>, String> {
     let exe = studio().ok_or("noStudio")?;
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -56,11 +70,13 @@ fn run_slice(data: &[u8]) -> Result<Vec<u8>, String> {
     let mut child = hidden(Command::new(exe).args(["--debug", "1", "--slice", "0", "--outputdir"]).arg(dir.path())
         .args(["--export-3mf", "out.3mf"]).arg(&input).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()))
         .spawn().map_err(|e| e.to_string())?;
-    let start = Instant::now();
+    let (start, stops) = (Instant::now(), STOPS.load(Ordering::SeqCst));
     while child.try_wait().map_err(|e| e.to_string())?.is_none() {
         if start.elapsed() > Duration::from_secs(600) { let _ = child.kill(); let _ = child.wait(); return Err("sliceTimeout".into()) }
+        if STOPS.load(Ordering::SeqCst) != stops { let _ = child.kill(); let _ = child.wait(); return Err("sliceCancelled".into()) }
         thread::sleep(Duration::from_millis(200));
     }
+    if let Some(e) = fs::read_to_string(dir.path().join("result.json")).ok().and_then(|s| reason(&s)) { return Err(e) }
     fs::read(dir.path().join("out.3mf")).map_err(|_| "sliceFailed".into())
 }
 
@@ -71,13 +87,36 @@ fn open_in_studio(path: String) -> Result<(), String> {
     Command::new(studio().ok_or("noStudio")?).arg(p).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+fn allowed(url: &str) -> bool {
+    PAGES.iter().any(|p| url.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with('/'))) && url.chars().all(|c| c.is_ascii_alphanumeric() || ":/.-_".contains(c))
+}
+
+/// Opens one of this project's own pages in the default browser.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    if !allowed(&url) { return Err("failed".into()) }
+    Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 fn main() {
-    tauri::Builder::default().invoke_handler(tauri::generate_handler![save_file, slice, open_in_studio])
+    tauri::Builder::default().invoke_handler(tauri::generate_handler![save_file, slice, cancel_slice, open_in_studio, open_link])
         .run(tauri::generate_context!()).expect("could not start");
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn links() {
+        assert!(super::allowed("https://github.com/kmanou/maketech-3mf-converter/releases/tag/v1.2.0"));
+        assert!(super::allowed("https://www.maketech.eu/"));
+        assert!(!super::allowed("https://www.maketech.eu.example.com/"));
+        assert!(!super::allowed("file:///C:/Windows/System32/calc.exe"));
+    }
+    #[test]
+    fn reasons() {
+        assert_eq!(super::reason(r#"{"return_code":-102,"error_string":"No."}"#).as_deref(), Some("slice:No."));
+        assert_eq!(super::reason(r#"{"return_code":0,"error_string":"Success."}"#), None);
+    }
     #[test]
     fn names() {
         assert_eq!(super::file_name("%CE%B1%20b.3mf"), "α b.3mf");

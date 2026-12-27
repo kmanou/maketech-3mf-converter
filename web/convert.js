@@ -1,6 +1,7 @@
 // Converts a Bambu Studio / Orca / plain .3mf into a project for a chosen Bambu Lab printer.
 // Same code in the browser, in the desktop app and in node (tests).
 // Messages are returned as [key, params] and translated in i18n.js.
+import { paintedSlots } from "./colors.js";
 const enc = new TextEncoder(), dec = new TextDecoder();
 const clone = o => JSON.parse(JSON.stringify(o));
 
@@ -140,16 +141,16 @@ export async function analyze(files) {
   const objs = [...(ms ?? "").matchAll(/<object id="(\d+)">([\s\S]*?)<\/object>/g)].map(m => {
     const head = m[2].split("<part")[0], kv = {}; for (const q of head.matchAll(META)) kv[q[1]] = q[2];
     const parts = [...m[2].matchAll(/<part\b[\s\S]*?<\/part>/g)].flatMap(p => [...p[0].matchAll(META)].filter(q => q[1] === "extruder").map(q => +q[2]));
-    return { id: m[1], name: unesc(kv.name ?? ""), kv, slots: [+(kv.extruder ?? 1) || 1, ...parts.filter(Boolean)] };
+    return { id: m[1], name: unesc(kv.name ?? ""), kv, slots: [+(kv.extruder ?? 1) || 1, ...parts.filter(Boolean), ...["wall_filament", "sparse_infill_filament", "solid_infill_filament", "support_filament", "support_interface_filament"].map(k => +kv[k]).filter(v => v > 1)] };
   });
-  let painted = false, paintedSup = false;
+  let painted = false, paintedSup = false, paintSlots = new Set();
   const meshes = await loadMeshes(files);
-  for (const n of files.keys()) if (n.endsWith(".model")) { const t = await text(files, n); painted ||= /paint_color=|mmu_segmentation=/.test(t); paintedSup ||= /paint_supports=|custom_supports=/.test(t); }
+  for (const n of files.keys()) if (n.endsWith(".model")) { const t = await text(files, n); if (/paint_color=|mmu_segmentation=/.test(t)) { painted = true; const q = paintedSlots(t); if (!q) paintSlots = null; else if (paintSlots) for (const v of q) paintSlots.add(v); } paintedSup ||= /paint_supports=|custom_supports=/.test(t); }
   const custom = await text(files, "Metadata/custom_gcode_per_layer.xml") ?? "";
   const nSrc = (cfg.filament_colour ?? cfg.filament_settings_id ?? [""]).length || 1;
   const slots = new Set(objs.flatMap(o => o.slots)); if (!slots.size) slots.add(1);
   for (const m of custom.matchAll(/extruder="(\d+)"/g)) if (+m[1]) slots.add(+m[1]);
-  if (painted) for (let i = 1; i <= nSrc; i++) slots.add(i);
+  if (painted) for (let i = 1; i <= nSrc; i++) if (!paintSlots || paintSlots.has(i)) slots.add(i);
   const used = [...slots].filter(s => s <= nSrc).sort((a, b) => a - b); if (!used.length) used.push(1);
   for (const m of meshes) Object.assign(m, measure(m.tris), { name: objs.find(o => o.id === m.id)?.name ?? "" });
   const sup = cfg.enable_support === "1" || objs.some(o => o.kv.enable_support === "1");
@@ -309,7 +310,7 @@ export async function convert(files, info, D, o) {
   });
   c.wipe_tower_x = tx; c.wipe_tower_y = ty;
   let it = -1;
-  model = model.replace(/<item\b[^>]*>/g, s => { const d = shift[++it]; if (!d || !d[0] && !d[1]) return s; const m = [...info.meshes[it].m]; m[9] += d[0]; m[10] += d[1]; const t = `transform="${m.join(" ")}"`; return /transform="/.test(s) ? s.replace(/transform="[^"]*"/, t) : s.replace(/\s*\/?>$/, ` ${t}/>`); });
+  model = model.replace(/<item\b[^>]*>/g, s => { const d = shift[++it] ?? [0, 0]; if (!info.turned && !d[0] && !d[1]) return s; const m = [...info.meshes[it].m]; m[9] += d[0]; m[10] += d[1]; const t = `transform="${m.join(" ")}"`; return /transform="/.test(s) ? s.replace(/transform="[^"]*"/, t) : s.replace(/\s*\/?>$/, ` ${t}/>`); });
   const app = `<metadata name="Application">BambuStudio-${D.template.version}</metadata>`;
   model = /<metadata name="Application">/.test(model) ? model.replace(/<metadata name="Application">[^<]*<\/metadata>/, app) : model.replace(/(<model\b[^>]*>)/, `$1\n ${app}\n <metadata name="BambuStudio:3mfVersion">1</metadata>`);
   if (!/xmlns:BambuStudio=/.test(model)) model = model.replace(/<model\b/, '<model xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"');

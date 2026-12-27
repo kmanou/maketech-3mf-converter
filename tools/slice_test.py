@@ -6,7 +6,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXE = "C:/Program Files/Bambu Studio/bambu-studio.exe"
 CASES = [{"filament": "PLA"}, {"filament": "PETG", "nozzle": "0.6", "mode": "strong"}, {"filament": "ABS", "mode": "best"},
          {"filament": "TPU", "mode": "fast"}, {"filament": "Silk", "swap": False}, {"filament": "PETG", "highFlow": True, "support": "tree"},
-         {"filament": "PLA", "side": "left", "iface": "Bambu Support For PLA"}, {"filament": "PETG", "side": "right", "iface": "Bambu Support For PLA/PETG"}, {"filament": "PLA", "side": "left", "swap": False}]
+         {"filament": "PLA", "side": "left", "iface": "Bambu Support For PLA"}, {"filament": "PETG", "side": "right", "iface": "Bambu Support For PLA/PETG"}, {"filament": "PLA", "side": "left", "swap": False},
+         {"filament": "PLA", "turn": True}, {"filament": "PLA", "colors": {"merge": {"3": 1}}}, {"filament": "PLA", "colors": {"merge": {"2": 1, "3": 1, "4": 1}}}]
 
 
 def run(job):

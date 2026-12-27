@@ -1,4 +1,6 @@
 import { readZip, analyze, convert, flowInfo, interfaceFor, contactsFor, sidesFor, filamentsOf, profileName, matOf, writeZip, put, text } from "./convert.js";
+import { applyColors } from "./colors.js";
+import { betterSide, applyTurns } from "./orient.js";
 import { t, setLang, getLang, LANGS } from "./i18n.js";
 import { createPreview } from "./preview.js";
 import { supportAreas, supportShapes } from "./supports.js";
@@ -8,12 +10,12 @@ const el = (n, x, c) => { const e = document.createElement(n); if (x != null) e.
 const store = { get(k) { try { return JSON.parse(localStorage.getItem("mt3mf-" + k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem("mt3mf-" + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const json = u => fetch(u).then(r => r.json()), tauri = window.__TAURI__?.core;
 const INDEX = await json("./data/index.json"), cache = {};
-const DEF = { printer: "h2d", nozzle: null, mat: "PLA", filament: "", mode: "smart", support: "author", swap: true, bottom: true, highFlow: false, maxFlow: 0, iface: "", side: "auto" };
+const DEF = { printer: "h2d", nozzle: null, mat: "PLA", filament: "", mode: "smart", support: "author", swap: true, bottom: true, highFlow: false, maxFlow: 0, iface: "", side: "auto", verify: true };
 const NAME_ORDER = ["h2d", "h2d-pro", "h2c", "h2s", "h3c", "x2d", "p3c", "p2s", "p1s", "p1p", "x1-carbon", "x1e", "x1", "a2l", "a1", "a1-mini"];
 const HARD = /-CF|-GF|Glow|Metal|Sparkle/;
 
 let S = { ...DEF, ...store.get("last") }, D = null, items = [], cur = 0, busy = false, view = null, viewKey = "", nozzleTouched = !!S.nozzle, seq = 0;
-const item = () => items[cur], info = () => item()?.info, ready = () => items.filter(i => i.info);
+const item = () => items[cur], info = () => item()?.view ?? item()?.info, ready = () => items.filter(i => i.info);
 const load = async slug => cache[slug] ??= await json(`./data/${slug}.json`);
 const optsFor = nz => ({ nozzle: nz ?? S.nozzle, filament: S.filament, mode: S.mode, support: S.support, swap: S.swap, bottom: S.bottom, highFlow: S.highFlow, maxFlow: S.maxFlow, iface: S.iface, side: S.side });
 const errText = e => t(e?.message ?? String(e));
@@ -29,7 +31,7 @@ function fixState() {
   if (!contactsFor(D, nz, S.filament).includes(S.iface)) S.iface = "";
   if (!["auto", "left", "right"].includes(S.side)) S.side = "auto";
 }
-function update(p) { Object.assign(S, p); fixState(); store.set("last", S); $("msg").textContent = ""; $("checkOut").replaceChildren(); render(); }
+function update(p) { Object.assign(S, p); fixState(); store.set("last", S); $("msg").textContent = ""; $("checkOut").replaceChildren(); $("verifyOut").replaceChildren(); render(); }
 async function setPrinter(slug, keepSwap) { if (!INDEX.some(p => p.slug === slug)) slug = DEF.printer; D = await load(slug); update({ printer: slug, ...(keepSwap ? {} : { swap: D.toolchange }) }); }
 
 function render() {
@@ -59,6 +61,9 @@ function render() {
     row(t("profile"), one(c.print_settings_id), nz ? profileName(D, nz, S.mode) : "—"), row(t("layerH"), c.layer_height && `${c.layer_height} mm`, nz ? `${fi.layer} mm` : "—"), row(t("support"), i && t(!i.sup ? "no" : i.paintedSup ? "yesPaint" : "yes"), sup ? t(S.support) : t("no"))];
   if (two && nz) rows.push(row(t("sideRow"), "", t(side.fixed ? side.main === 1 ? "left" : "right" : "sideAuto")));
   if (swap) rows.push(row(t("contact"), "", iface), row(t("gapRow"), c.support_top_z_distance && `${c.support_top_z_distance} mm`, "0 mm"));
+  const src = item()?.info, turned = Object.keys(item()?.turns ?? {}).map(k => src.meshes[k].name || `#${+k + 1}`);
+  if (src?.used.length > 1) rows.push(row(t("colors"), String(src.used.length), String(i.used.length)));
+  if (turned.length) rows.push(row(t("turnedRow"), "", turned.join(", ")));
   $("rows").replaceChildren(...rows);
 
   const w = [...(item()?.warn ?? [])].map(([k, p]) => t(k, p));
@@ -74,7 +79,7 @@ function render() {
 
   const n = ready().length; $("go").disabled = busy || !n || !nz; $("go").textContent = t(busy ? "busy" : !n ? "goFile" : !nz ? "goNozzle" : n > 1 ? "goN" : "go", { n });
   $("check").disabled = busy || !i;
-  renderList(); renderAdvice(); renderPrefs(); renderPreview();
+  $("verify").checked = S.verify; renderList(); renderAdvice(); renderColors(); renderPrefs(); renderPreview(); renderTurns();
 }
 function renderList() {
   $("list").replaceChildren(...items.map((it, k) => {
@@ -89,7 +94,48 @@ function renderAdvice() {
   if (a.nozzle === "0.6") b.append(el("p", t("swapNozzle"))); $("advice").replaceChildren(b);
 }
 
+/* ---------- colours of the model ---------- */
+const slotName = s => t("colorN", { n: s }), baseHex = (i, s) => (/^#[0-9a-f]{6}/i.exec(i.cfg.filament_colour?.[s - 1] ?? "")?.[0] ?? "#8E9089").toLowerCase();
+/** Applies the colour and orientation choices of a file, for the preview, the table and the conversion. */
+async function derive(it) {
+  const mine = it.job = Symbol(), c = await applyColors(it.files, it.info, it.colors), v = applyTurns(c.info, it.turns, D.reach[1] - D.reach[0] - 4);
+  if (it.job !== mine) return; it.view = v; it.out = c.files; it.warn = null; it.rev = (it.rev ?? 0) + 1;
+}
+async function choose(it, p) { Object.assign(it, p); $("msg").textContent = ""; $("checkOut").replaceChildren(); $("verifyOut").replaceChildren(); it.wait = derive(it); await it.wait; render(); }
+function renderColors() {
+  const it = item(), i = it?.info, on = !!i && i.used.length > 1; $("colorCard").hidden = !on; if (!on || $("colorList").contains(document.activeElement) && document.activeElement.type === "color") return;
+  const c = it.colors ?? { hex: {}, merge: {} }, set = p => choose(it, { colors: { ...c, ...p } });
+  $("colFile").setAttribute("aria-pressed", !Object.keys(c.hex).length && !Object.keys(c.merge).length); $("colOne").setAttribute("aria-pressed", i.used.slice(1).every(s => c.merge[s] === i.used[0]));
+  $("colFile").onclick = () => choose(it, { colors: null }); $("colOne").onclick = () => set({ merge: Object.fromEntries(i.used.slice(1).map(s => [s, i.used[0]])) });
+  $("colorList").replaceChildren(...i.used.map(s => {
+    const li = el("li"), pick = el("input"), txt = el("div", slotName(s)), sel = el("select"), gone = c.merge[s], names = [...new Set(i.objs.filter(o => o.slots.includes(s)).map(o => o.name).filter(Boolean))];
+    pick.type = "color"; pick.value = c.hex[gone ?? s] ?? baseHex(i, gone ?? s); pick.disabled = !!gone; pick.setAttribute("aria-label", slotName(s)); pick.onchange = () => { pick.blur(); set({ hex: { ...c.hex, [s]: pick.value } }); };
+    txt.append(el("small", [i.cfg.filament_type?.[s - 1], names.length ? names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2}` : "") : i.painted ? t("colPainted") : ""].filter(Boolean).join(" · ")));
+    const same = el("option", t("colKeep")); same.value = ""; sel.append(same, ...i.used.filter(q => q !== s && !c.merge[q]).map(q => { const e = el("option", t("colJoin", { c: slotName(q) })); e.value = q; return e; })); sel.value = gone ?? ""; sel.setAttribute("aria-label", slotName(s));
+    // A colour that others already joined has to stay.
+    sel.disabled = Object.values(c.merge).includes(s); sel.onchange = () => { const m = { ...c.merge }; if (sel.value) m[s] = +sel.value; else delete m[s]; set({ merge: m }); };
+    li.append(pick, txt, sel); return li;
+  }));
+}
+
+/* ---------- orientation ---------- */
+function renderTurns() {
+  const it = item(), i = it?.info, box = $("turns"); if (!i) return box.replaceChildren();
+  const key = S.printer; if (it.sidesFor !== key) { it.sidesFor = key; it.sides = i.custom ? {} : Object.fromEntries(i.meshes.map((m, k) => [k, m.tris.length && !m.paint.some(Boolean) ? betterSide(m, [D.reach[1] - D.reach[0] - 4, D.bed[1] - 4, D.height]) : null]).filter(q => q[1])); }
+  const turns = it.turns ?? {}, list = Object.keys({ ...it.sides, ...turns }).filter(k => k in turns || S.support !== "off" && needs(i, i.meshes[k]) === "hang"); if (!list.length) return box.replaceChildren();
+  const tip = el("div", null, "tip"); tip.append(el("strong", t("turnTitle")));
+  for (const k of list) {
+    const q = it.sides[k], on = k in turns, r = el("div", null, "turn"), b = el("button", t(on ? "turnBack" : "turnGo")), name = i.meshes[k].name || `#${+k + 1}`, cm = v => (v / 100).toFixed(v < 1000 ? 1 : 0); b.type = "button"; b.setAttribute("aria-label", `${b.textContent}: ${name}`);
+    b.onclick = () => { const n = { ...turns }; if (on) delete n[k]; else n[k] = q.R; choose(it, { turns: n }); };
+    r.append(el("span", q ? t("turnLine", { n: name, a: cm(q.before), b: cm(q.after) }) : name), b); tip.append(r);
+  }
+  tip.append(el("p", t("turnNote"), "hint")); box.replaceChildren(tip);
+}
+
 /* ---------- preview ---------- */
+const kvIn = (i, m, k) => [i.objs.find(o => o.id === m.id)?.kv[k] ?? i.cfg[k]].flat()[0];
+/** Where supports go: "hang" = steep areas, "paint" = only where the author painted, "none". */
+const needs = (i, m) => S.support !== "author" || !i.cfg.printer_model ? "hang" : kvIn(i, m, "enable_support") !== "1" ? "none" : /manual/.test(kvIn(i, m, "support_type") ?? "") ? "paint" : "hang";
 function renderPreview() {
   const i = info(), P = $("plate"), groups = i?.groups ?? []; P.hidden = groups.length < 2;
   if (!P.hidden) { const v = +P.value || 0; P.replaceChildren(...groups.map((_, k) => { const e = el("option", t("plate", { p: k + 1 })); e.value = k; return e; })); P.value = v < groups.length ? v : 0; }
@@ -99,11 +145,9 @@ function renderPreview() {
   if (!view) { $("stageMsg").textContent = t("noGL"); return; }
   $("stageMsg").textContent = "";
   const css = getComputedStyle(root); view.colors("#7fa3d1", css.getPropertyValue("--or").trim(), isDark() ? "#3b4d69" : "#c5ccd8", "#d8b56a");
-  const list = (groups[P.hidden ? 0 : +P.value] ?? []).map(k => i.meshes[k]), auto = S.support !== "author" || !i.cfg.printer_model;
-  const kvOf = m => i.objs.find(o => o.id === m.id)?.kv ?? {}, get = (m, k) => [kvOf(m)[k] ?? i.cfg[k]].flat()[0];
-  const modeOf = m => auto ? "hang" : get(m, "enable_support") !== "1" ? "none" : /manual/.test(get(m, "support_type") ?? "") ? "paint" : "hang";
+  const list = (groups[P.hidden ? 0 : +P.value] ?? []).map(k => i.meshes[k]), get = (m, k) => kvIn(i, m, k), modeOf = m => needs(i, m);
   const swap = S.swap && !!interfaceFor(D, S.nozzle ?? "0.4", S.filament), draw = S.support !== "off" && $("showSup").checked;
-  const key = [item().id, P.value, S.support, swap, S.bottom, draw].join("|");
+  const key = [item().id, P.value, S.support, swap, S.bottom, draw, item().rev ?? 0].join("|");
   if (key !== viewKey) {
     const parts = list.map(m => { const a = supportAreas(m, modeOf(m), +get(m, "support_threshold_angle") || 30); return { box: m.box, ...a, extra: draw ? supportShapes(m, a, { swap, bottom: S.bottom, plateOnly: get(m, "support_on_build_plate_only") === "1" }) : { p: [], f: [] } }; });
     const same = viewKey.split("|"); view.show(parts, same[0] === String(item().id) && same[1] === P.value); viewKey = key; $("legend").dataset.k = parts.some(a => a.flags.includes(1)) ? "1" : "";
@@ -140,7 +184,8 @@ for (const n of ["dragover", "dragleave", "drop"]) addEventListener(n, e => { e.
 
 const outName = (it, o) => `${it.name.replace(/\.3mf$/i, "")}_${D.name.replace("Bambu Lab ", "").replace(/ /g, "")}_${o.nozzle}_${matOf(o.filament)}.3mf`;
 async function make(it, o) {
-  const r = await convert(it.files, it.info, D, it.info.cfg.printer_model || o.support !== "author" ? o : { ...o, support: "tree" }); it.warn = r.warn; return r.blob;
+  await it.wait; if (it.colors || it.turns) await derive(it); // the plate width depends on the printer
+  const r = await convert(it.out ?? it.files, it.view ?? it.info, D, it.info.cfg.printer_model || o.support !== "author" ? o : { ...o, support: "tree" }); it.warn = r.warn; return r.blob;
 }
 /** Saves through whatever this copy of the app runs in: desktop, a host page that provides hostSave, or a plain web page. */
 async function save(name, blob) {
@@ -148,16 +193,16 @@ async function save(name, blob) {
   if (window.hostSave) return window.hostSave(name, blob);
   const a = el("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return true;
 }
+const short = () => D.name.replace("Bambu Lab ", "").replace(/ /g, "");
 $("go").onclick = async () => {
-  const o = optsFor(), list = ready(); busy = true; $("msg").textContent = ""; render(); let msg = "", path = null;
+  const o = optsFor(), list = ready(); busy = true; $("msg").textContent = ""; $("verifyOut").replaceChildren(); render(); let msg = "", path = null;
   try {
-    let name, blob;
-    if (list.length === 1) { blob = await make(list[0], o); name = outName(list[0], o); }
-    else {
-      const zip = new Map(); for (const it of list) { let n = outName(it, o), k = 2; while (zip.has(n)) n = outName(it, o).replace(/\.3mf$/, ` (${k++}).3mf`); await put(zip, n, new Uint8Array(await (await make(it, o)).arrayBuffer())); }
-      blob = writeZip(zip); name = `3MF_${D.name.replace("Bambu Lab ", "").replace(/ /g, "")}_${o.nozzle}_${list.length}.zip`;
-    }
-    path = await save(name, blob); msg = t(path ? "done" : "declined");
+    const made = []; for (const it of list) made.push([outName(it, o), await make(it, o)]);
+    if (!tauri || !S.verify || await verified(made)) {
+      let [name, blob] = made[0];
+      if (made.length > 1) { const zip = new Map(); for (const [f, b] of made) { let n = f, k = 2; while (zip.has(n)) n = f.replace(/\.3mf$/, ` (${k++}).3mf`); await put(zip, n, new Uint8Array(await b.arrayBuffer())); } blob = writeZip(zip); name = `3MF_${short()}_${o.nozzle}_${made.length}.zip`; }
+      $("msg").textContent = ""; path = await save(name, blob); msg = t(path ? "done" : "declined");
+    } else msg = t("notSaved");
   } catch (e) { msg = e?.code === "declined" ? t("declined") : e?.message === "noDl" ? t("noDl") : t("failed", { e: errText(e) }); }
   busy = false; render(); $("msg").textContent = msg;
   if (tauri && typeof path === "string" && path.endsWith(".3mf")) { const b = el("button", t("openStudio")); b.type = "button"; b.onclick = () => tauri.invoke("open_in_studio", { path }).catch(e => { $("msg").textContent = t(String(e)); }); $("msg").append(el("br"), b); }
@@ -165,18 +210,46 @@ $("go").onclick = async () => {
 
 /* ---------- desktop only: real slicing with the installed Bambu Studio ---------- */
 if (tauri) $("desk").hidden = false;
+const button = (k, on) => { const b = el("button", t(k)); b.type = "button"; b.onclick = on; return b; };
+const table = (head, rows) => { const T = el("table"), h = el("tr"); h.append(...head.map(k => el("th", t(k)))); T.append(h, ...rows.map(r => { const e = el("tr"); e.append(...r.map(x => el("td", x))); return e; })); return T; };
+/** Error of the slice command as text: a known key, or "slice:" and Bambu Studio's own words. */
+const sliceError = e => { const s = String(e?.message ?? e); return s.startsWith("slice:") ? t("studioSays", { m: s.slice(6) }) : t(s); };
+async function sliceIt(blob) {
+  const z = await readZip(await tauri.invoke("slice", new Uint8Array(await blob.arrayBuffer()))), s = await text(z, "Metadata/slice_info.config"), sum = re => [...s.matchAll(re)].reduce((a, m) => a + +m[1], 0), sec = sum(/key="prediction" value="(\d+)"/g);
+  return { time: `${Math.floor(sec / 3600)}${t("h")} ${String(Math.floor(sec % 3600 / 60)).padStart(2, "0")}${t("min")}`, weight: `${sum(/key="weight" value="([\d.]+)"/g).toFixed(0)} g` };
+}
+/** Slices the converted files before saving. True = go on and save. */
+async function verified(made) {
+  const out = $("verifyOut"), rows = []; let skip = false, failed = false, note = "";
+  out.replaceChildren(button("verifySkip", () => { skip = true; tauri.invoke("cancel_slice"); }));
+  for (const [k, [name, blob]] of made.entries()) {
+    $("msg").textContent = t("verifying", { a: k + 1, b: made.length });
+    try { const r = await sliceIt(blob); rows.push([name, r.time, r.weight, t("verifyOk")]); }
+    catch (e) { const s = String(e?.message ?? e); if (skip) { rows.length = 0; note = t("verifySkipped"); break; } if (s === "noStudio" || s === "sliceTimeout") { note = t(s) + " " + t("verifySkipped"); break; } failed = true; rows.push([name, "—", "—", sliceError(e)]); }
+  }
+  out.replaceChildren(...(rows.length ? [table(["file", "checkTime", "checkWeight", "result"], rows)] : []), ...(note ? [el("p", note, "hint")] : []));
+  if (!failed) return true;
+  $("msg").textContent = t("verifyBad");
+  return new Promise(res => { const acts = el("div", null, "acts"), end = v => { acts.remove(); res(v); }; acts.append(button("saveAnyway", () => end(true)), button("dontSave", () => end(false))); out.append(acts); });
+}
 $("check").onclick = async () => {
   const it = item(), out = $("checkOut"); busy = true; render(); out.replaceChildren(el("p", t("checking")));
   const res = await Promise.all(["0.4", "0.6"].map(async nz => {
-    try {
-      const o = optsFor(nz); if (!(o.filament in D.nozzles[nz].filaments)) return [nz, "—", "—"];
-      const z = await readZip(await tauri.invoke("slice", new Uint8Array(await (await make(it, o)).arrayBuffer()))), s = await text(z, "Metadata/slice_info.config"), sum = re => [...s.matchAll(re)].reduce((a, m) => a + +m[1], 0), sec = sum(/key="prediction" value="(\d+)"/g);
-      return [nz, `${Math.floor(sec / 3600)}${t("h")} ${String(Math.floor(sec % 3600 / 60)).padStart(2, "0")}${t("min")}`, `${sum(/key="weight" value="([\d.]+)"/g).toFixed(0)} g`];
-    } catch (e) { return [nz, t(String(e?.message ?? e)), "—"]; }
+    const o = optsFor(nz); if (!(o.filament in D.nozzles[nz].filaments)) return [nz, "—", "—"];
+    try { const r = await sliceIt(await make(it, o)); return [nz, r.time, r.weight]; } catch (e) { return [nz, sliceError(e), "—"]; }
   }));
-  busy = false; render();
-  const T = el("table"), h = el("tr"); h.append(...["nozzle", "checkTime", "checkWeight"].map(k => el("th", t(k)))); T.append(h, ...res.map(r => { const e = el("tr"); e.append(...r.map(x => el("td", x))); return e; })); out.replaceChildren(T);
+  busy = false; render(); out.replaceChildren(table(["nozzle", "checkTime", "checkWeight"], res));
 };
+if (tauri) {
+  // Links open in the normal browser.
+  addEventListener("click", e => { const a = e.target.closest("a[target=_blank]"); if (a) { e.preventDefault(); tauri.invoke("open_link", { url: a.href }).catch(() => {}); } });
+  (async () => {
+    const num = v => v.split(".").reduce((a, q) => a * 1000 + +q, 0), here = (await json("./version.json")).version, { version: v } = await fetch("https://kmanou.github.io/maketech-3mf-converter/version.json", { cache: "no-store" }).then(r => r.json());
+    if (!/^\d+\.\d+\.\d+$/.test(v) || num(v) <= num(here) || store.get("skipVersion") === v) return;
+    const show = () => { $("newsText").textContent = t("news", { v, h: here }); }; show(); $("lang").addEventListener("change", show); $("news").hidden = false;
+    $("newsGo").onclick = () => tauri.invoke("open_link", { url: `https://github.com/kmanou/maketech-3mf-converter/releases/tag/v${v}` }); $("newsNo").onclick = () => { store.set("skipVersion", v); $("news").hidden = true; };
+  })().catch(() => { /* offline */ });
+}
 
 /* ---------- explanations with a small drawing ---------- */
 function drawing(kind) {
@@ -211,7 +284,7 @@ for (const s of [...INDEX].sort((a, b) => (NAME_ORDER.indexOf(a.slug) + 99) % 99
 $("printer").onchange = e => setPrinter(e.target.value);
 $("iface").onchange = e => update({ iface: e.target.value });
 $("filament").onchange = e => update({ filament: e.target.value });
-for (const k of ["swap", "bottom", "highFlow"]) $(k).onchange = e => update({ [k]: e.target.checked });
+for (const k of ["swap", "bottom", "highFlow", "verify"]) $(k).onchange = e => update({ [k]: e.target.checked });
 $("maxFlow").oninput = e => { const v = +e.target.value; update({ maxFlow: v >= 1 && v <= 60 ? v : 0 }); };
 $("plate").onchange = $("showSup").onchange = renderPreview;
 await setPrinter(S.printer, !!store.get("last"));
