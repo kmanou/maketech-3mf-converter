@@ -288,8 +288,8 @@ export async function convert(files, info, D, o) {
     // free spot for the prime tower
     const boxes = g.map(boxOf), M = 9, ex = D.exclude.length ? [Math.max(...D.exclude.map(q => q[0])), Math.max(...D.exclude.map(q => q[1]))] : null; let best = null;
     if (ex && boxes.some(q => q[0] < ex[0] && q[1] < ex[1])) warn.push(["excluded", { p: p + 1 }]);
-    // Prefer the full tower size with room for its brim at the bed edge; settle for less on a crowded plate.
-    for (const [T, edge] of [[Math.max(45, +[c.prime_tower_width].flat()[0] || 0), 10], [45, 6], [45, 2]]) if (!best) for (let x = Math.max(Math.ceil(L), edge); x <= Math.min(R, W - edge) - T; x += 4) for (let y = edge + 2; y <= H - 18 - T; y += 4) { const d = Math.min(...boxes.map(q => Math.max(q[0] - x - T, x - q[2], q[1] - y - T, y - q[3]))); if (ex && x < ex[0] + M && y < ex[1] + M) continue; if (d >= M && (!best || d < best.d)) best = { x, y, d }; }
+    // Prefer the full tower size with room for its brim inside the area both nozzles reach; settle for less on a crowded plate.
+    for (const [T, edge] of [[Math.max(45, +[c.prime_tower_width].flat()[0] || 0), 10], [45, 6], [45, 2]]) if (!best) for (let x = Math.ceil(L - 2 + edge); x <= R + 2 - edge - T; x += 4) for (let y = edge + 2; y <= H - 18 - T; y += 4) { const d = Math.min(...boxes.map(q => Math.max(q[0] - x - T, x - q[2], q[1] - y - T, y - q[3]))); if (ex && x < ex[0] + M && y < ex[1] + M) continue; if (d >= M && (!best || d < best.d)) best = { x, y, d }; }
     if (!best && c.enable_prime_tower === "1" && (swap || info.used.length > 1)) warn.push(["noTower", { p: p + 1 }]);
     tx.push(String(best?.x ?? 15)); ty.push(String(best?.y ?? H - 60));
   });
