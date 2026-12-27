@@ -1,6 +1,7 @@
 import { readZip, analyze, convert, flowInfo, interfaceFor, filamentsOf, profileName, matOf, writeZip, put, text } from "./convert.js";
 import { t, setLang, getLang, LANGS } from "./i18n.js";
-import { createPreview, supportFlags } from "./preview.js";
+import { createPreview } from "./preview.js";
+import { supportAreas, supportShapes } from "./supports.js";
 
 const $ = id => document.getElementById(id), root = document.documentElement;
 const el = (n, x, c) => { const e = document.createElement(n); if (x != null) e.textContent = x; if (c) e.className = c; return e; };
@@ -83,16 +84,23 @@ function renderPreview() {
   const i = info(), P = $("plate"), groups = i?.groups ?? []; P.hidden = groups.length < 2;
   if (!P.hidden) { const v = +P.value || 0; P.replaceChildren(...groups.map((_, k) => { const e = el("option", t("plate", { p: k + 1 })); e.value = k; return e; })); P.value = v < groups.length ? v : 0; }
   $("view").setAttribute("aria-label", t("preview"));
-  if (!i) { $("stageMsg").textContent = t("previewNone"); $("legend").textContent = ""; if (viewKey) view?.show([], []); viewKey = ""; return; }
+  if (!i) { $("stageMsg").textContent = t("previewNone"); $("legend").textContent = ""; $("supRow").hidden = true; if (viewKey) view?.show([]); viewKey = ""; return; }
   if (view === null) { try { view = createPreview($("view")) ?? false; } catch { view = false; } }
   if (!view) { $("stageMsg").textContent = t("noGL"); return; }
   $("stageMsg").textContent = "";
-  const css = getComputedStyle(root); view.colors("#7fa3d1", css.getPropertyValue("--or").trim(), isDark() ? "#3b4d69" : "#c5ccd8");
-  const list = (groups[P.hidden ? 0 : +P.value] ?? []).map(k => i.meshes[k]), manual = v => /manual/.test(v ?? "");
-  const modeOf = m => { const kv = i.objs.find(o => o.id === m.id)?.kv ?? {}; if (S.support !== "author") return "hang"; if ((kv.enable_support ?? i.cfg.enable_support) !== "1") return "none"; return manual(kv.support_type ?? i.cfg.support_type) ? "paint" : "hang"; };
-  const key = [item().id, P.value, S.support].join("|"), flags = key === viewKey ? null : list.map(m => supportFlags(m, modeOf(m)));
-  if (flags) { view.show(list, flags, viewKey.split("|")[0] === String(item().id)); viewKey = key; const any = flags.some(f => f.includes(1)), paint = list.some(m => modeOf(m) === "paint"); $("legend").dataset.k = !any ? "legNone" : paint ? "legPaint" : "legHang"; }
-  const k = $("legend").dataset.k; $("legend").replaceChildren(...(k === "legNone" ? [] : [el("i")]), t(k), " · ", t("previewHelp"));
+  const css = getComputedStyle(root); view.colors("#7fa3d1", css.getPropertyValue("--or").trim(), isDark() ? "#3b4d69" : "#c5ccd8", "#d8b56a");
+  const list = (groups[P.hidden ? 0 : +P.value] ?? []).map(k => i.meshes[k]), auto = S.support !== "author" || !i.cfg.printer_model;
+  const kvOf = m => i.objs.find(o => o.id === m.id)?.kv ?? {}, get = (m, k) => [kvOf(m)[k] ?? i.cfg[k]].flat()[0];
+  const modeOf = m => auto ? "hang" : get(m, "enable_support") !== "1" ? "none" : /manual/.test(get(m, "support_type") ?? "") ? "paint" : "hang";
+  const swap = S.swap && !!interfaceFor(D, S.nozzle ?? "0.4", S.filament), draw = S.support !== "off" && $("showSup").checked;
+  const key = [item().id, P.value, S.support, swap, S.bottom, draw].join("|");
+  if (key !== viewKey) {
+    const parts = list.map(m => { const a = supportAreas(m, modeOf(m), +get(m, "support_threshold_angle") || 30); return { box: m.box, ...a, extra: draw ? supportShapes(m, a, { swap, bottom: S.bottom, plateOnly: get(m, "support_on_build_plate_only") === "1" }) : { p: [], f: [] } }; });
+    const same = viewKey.split("|"); view.show(parts, same[0] === String(item().id) && same[1] === P.value); viewKey = key; $("legend").dataset.k = parts.some(a => a.flags.includes(1)) ? "1" : "";
+  }
+  const sw = (cls, k) => { const e = el("span"); e.append(el("i", null, cls), t(k)); return e; }, any = $("legend").dataset.k;
+  $("supRow").hidden = !any || S.support === "off";
+  $("legend").replaceChildren(...(!any ? [el("span", t("legNone"))] : !draw ? [sw("", "legHang")] : [sw("sup", "legSup"), sw("", swap ? "legContact" : "legHang")]), el("span", t("previewHelp")));
 }
 
 /* ---------- saved settings ---------- */
@@ -194,5 +202,5 @@ $("printer").onchange = e => setPrinter(e.target.value);
 $("filament").onchange = e => update({ filament: e.target.value });
 for (const k of ["swap", "bottom", "highFlow"]) $(k).onchange = e => update({ [k]: e.target.checked });
 $("maxFlow").oninput = e => { const v = +e.target.value; update({ maxFlow: v >= 1 && v <= 60 ? v : 0 }); };
-$("plate").onchange = renderPreview;
+$("plate").onchange = $("showSup").onchange = renderPreview;
 await setPrinter(S.printer, !!store.get("last"));

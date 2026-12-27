@@ -13,7 +13,7 @@ Models are processed on your computer and are not uploaded anywhere.
 - Prints the support layers that touch the model in a different material (PLA with PETG, and the reverse), so supports come off cleanly.
 - Suggests a 0.6 nozzle only for large, simple models. Thin walls, narrow gaps and parts that fit together stay on 0.4.
 - Keeps the author's own settings, such as wall count and infill, and lists what changes.
-- Shows the model in 3D with the areas that need support.
+- Shows the model in 3D with its supports (approximate) and the layers in the other material.
 - Converts many files at once and remembers your settings. English and Greek, light and dark.
 - The Windows app can also slice with your installed Bambu Studio to compare real 0.4 and 0.6 print times.
 

@@ -67,7 +67,7 @@ function parseModel(xml) {
     if (body.includes("<vertices")) {
       const v = [], t = [], paint = [];
       for (const q of body.matchAll(/<vertex\b([^>]*)>/g)) { const x = attrs(q[1]); v.push(+x.x, +x.y, +x.z); }
-      for (const q of body.matchAll(/<triangle\b([^>]*)>/g)) { const x = attrs(q[1]); t.push(+x.v1, +x.v2, +x.v3); const s = x.paint_supports ?? x["slic3rpe:custom_supports"]; paint.push(s && s !== "8" ? 1 : 0); }
+      for (const q of body.matchAll(/<triangle\b([^>]*)>/g)) { const x = attrs(q[1]); t.push(+x.v1, +x.v2, +x.v3); const s = x.paint_supports ?? x["slic3rpe:custom_supports"]; paint.push(s || 0); }
       o.v = v; o.t = t; o.paint = paint;
     }
     for (const q of body.matchAll(/<component\b([^>]*)>/g)) { const x = attrs(q[1]); o.comps.push({ id: x.objectid, path: x["p:path"], m: mat(x.transform) }); }
@@ -89,7 +89,7 @@ async function loadMeshes(files) {
     }
     for (const c of o.comps) await walk(c.path ? await get(c.path) : model, c.id, mul(c.m, m), tris, paint);
   };
-  for (const it of root.items) { const tris = [], paint = []; await walk(root, it.id, it.m, tris, paint); out.push({ id: it.id, m: it.m, printable: it.printable, tris: Float64Array.from(tris), paint: Uint8Array.from(paint) }); }
+  for (const it of root.items) { const tris = [], paint = []; await walk(root, it.id, it.m, tris, paint); out.push({ id: it.id, m: it.m, printable: it.printable, tris: Float64Array.from(tris), paint }); }
   return out;
 }
 function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; }
