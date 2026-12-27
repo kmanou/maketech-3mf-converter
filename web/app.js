@@ -5,6 +5,7 @@ import { readStl, project, testPiece } from "./stl.js";
 import { t, setLang, getLang } from "./i18n.js";
 import { icons } from "./icons.js";
 import { GUIDE } from "./guide.js";
+import { NEWS } from "./news.js";
 import { createPreview } from "./preview.js";
 import { supportAreas, supportShapes } from "./supports.js";
 
@@ -345,14 +346,19 @@ $("check").onclick = async () => {
   }));
   busy = false; render(); out.replaceChildren(table(["nozzle", "checkTime", "checkWeight"], res), el("p", t("suggest", { n: it.info.advice.nozzle }), "mut sm"));
 };
+const REPO = "https://github.com/kmanou/maketech-3mf-converter", VERSION = (await json("./version.json")).version;
+/** The newest version, when it is newer than this one. */
+async function newer() {
+  const num = v => v.split(".").reduce((a, q) => a * 1000 + +q, 0), { version: v } = await fetch("https://kmanou.github.io/maketech-3mf-converter/version.json", { cache: "no-store" }).then(r => r.json());
+  return /^\d+\.\d+\.\d+$/.test(v) && num(v) > num(VERSION) ? v : "";
+}
 if (tauri) {
   // Links open in the normal browser.
   addEventListener("click", e => { const a = e.target.closest("a[target=_blank]"); if (a) { e.preventDefault(); tauri.invoke("open_link", { url: a.href }).catch(() => {}); } });
   (async () => {
-    const num = v => v.split(".").reduce((a, q) => a * 1000 + +q, 0), here = (await json("./version.json")).version, { version: v } = await fetch("https://kmanou.github.io/maketech-3mf-converter/version.json", { cache: "no-store" }).then(r => r.json());
-    if (!/^\d+\.\d+\.\d+$/.test(v) || num(v) <= num(here) || store.get("skipVersion") === v) return;
-    const show = () => { $("newsText").textContent = t("news", { v, h: here }); }; show(); $("lang").addEventListener("click", show); $("news").hidden = false;
-    $("newsGo").onclick = () => tauri.invoke("open_link", { url: `https://github.com/kmanou/maketech-3mf-converter/releases/tag/v${v}` }); $("newsNo").onclick = () => { store.set("skipVersion", v); $("news").hidden = true; };
+    const v = await newer(); if (!v || store.get("skipVersion") === v) return;
+    const show = () => { $("newsText").textContent = t("news", { v, h: VERSION }); }; show(); $("lang").addEventListener("click", show); $("news").hidden = false;
+    $("newsGo").onclick = () => tauri.invoke("open_link", { url: `${REPO}/releases/tag/v${v}` }); $("newsNo").onclick = () => { store.set("skipVersion", v); $("news").hidden = true; };
   })().catch(() => { /* offline */ });
 }
 
@@ -382,6 +388,26 @@ function renderGuide() {
   $("guideMore").replaceChildren(...g.more.map(([h, list]) => { const d = el("section"), u = el("ul"); u.append(...list.map(x => el("li", x))); d.append(el("h3", h), u); return d; }));
 }
 $("pdf").onclick = async () => { const n = `MakeTech-3MF-Converter-${getLang()}.pdf`; try { await save(n, new Blob([await (await fetch("./guide/" + n)).arrayBuffer()], { type: "application/pdf" })); } catch { /* cancelled */ } };
+
+/* ---------- about ---------- */
+let abFound = "", abState = "", abCopied = false;
+function renderAbout() {
+  const s = !tauri ? t("abWeb") : /Mac/.test(navigator.userAgent) ? "Mac" : "Windows", p = { v: VERSION, s };
+  $("abVer").textContent = t("abVer", p); $("abNewV").textContent = VERSION; $("abClose").setAttribute("aria-label", t("close")); $("abCheck").hidden = !tauri; $("abGet").hidden = !!tauri;
+  $("abState").textContent = abState && t(abState, { v: abFound }); $("abCopied").textContent = abCopied ? t("abCopied") : t("abCopy");
+  $("abBug").href = `${REPO}/issues/new?body=${encodeURIComponent(t("abBugBody", p))}`;
+  $("abList").replaceChildren(...NEWS[getLang()].flatMap(([v, list]) => { const u = el("ul"); u.append(...list.map(x => el("li", x))); return [el("h3", v), u]; }));
+}
+async function checkNew() {
+  abState = "abChecking"; renderAbout();
+  try { abFound = await newer(); abState = abFound ? "abNewer" : "abLast"; } catch { abFound = ""; abState = "abOffline"; }
+  renderAbout();
+}
+$("aboutOpen").onclick = () => { if ($("about").open) return; abCopied = false; renderAbout(); $("about").showModal(); if (tauri) checkNew(); };
+$("abClose").onclick = () => $("about").close(); $("about").onclick = e => { if (e.target === $("about")) $("about").close(); };
+$("abCheck").onclick = () => abFound ? tauri.invoke("open_link", { url: `${REPO}/releases/tag/v${abFound}` }).catch(() => {}) : checkNew();
+$("abNew").onclick = () => { const l = $("abList"); l.hidden = !l.hidden; $("abNew").setAttribute("aria-expanded", !l.hidden); };
+$("abShare").onclick = async () => { const u = `${REPO}/releases/latest`; try { await navigator.clipboard.writeText(u); abCopied = true; renderAbout(); } catch { $("abCopied").textContent = u; } };
 
 /* ---------- explanations with a small drawing ---------- */
 function drawing(kind) {

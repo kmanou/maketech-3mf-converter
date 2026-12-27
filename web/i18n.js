@@ -1,5 +1,10 @@
 export const LANGS = { el: "Ελληνικά", en: "English" };
 const el = {
+  navAbout: "Σχετικά", close: "Κλείσιμο", abVer: "Έκδοση {v} · {s}", abWeb: "Ιστοσελίδα",
+  abWhat: "Δώσε ένα μοντέλο 3MF ή STL και πάρε αρχείο έτοιμο για τον δικό σου εκτυπωτή Bambu Lab, με ρυθμίσεις για το νήμα, τα ακροφύσια και τα support.",
+  abBy: "Δημιουργήθηκε από τη MakeTech και δίνεται δωρεάν.", abCheck: "Έλεγχος για νέα έκδοση", abChecking: "Ελέγχω…", abLast: "Έχεις την τελευταία", abNewer: "Βγήκε η {v}, πάτησε για λήψη", abOffline: "Δεν υπάρχει σύνδεση",
+  abGet: "Λήψη για Windows και Mac", abNew: "Τι νέο υπάρχει", abBug: "Αναφορά προβλήματος", abBugBody: "Τι έκανες:\n\nΤι έγινε:\n\nΕκτυπωτής και νήμα:\n\nΈκδοση: {v}, {s}", abShare: "Στείλ' το σε φίλο", abCopy: "Αντιγραφή link", abCopied: "Αντιγράφηκε",
+  abCode: "Κώδικας και άδεια χρήσης", abNote: "Τα μοντέλα σου μένουν στον υπολογιστή σου. Ανεξάρτητο εργαλείο, χωρίς σχέση με τη Bambu Lab.",
   
   dark: "Σκούρο θέμα", light: "Φωτεινό θέμα", drop: "Ρίξε εδώ .3mf ή .stl", dropOr: "ή πάτησε για επιλογή", remove: "Αφαίρεση", 
   printer: "Εκτυπωτής", nozzle: "Ακροφύσιο", material: "Υλικό", filament: "Νήμα", goal: "Στόχος", support: "Support",
@@ -157,6 +162,11 @@ const el = {
   sliceFailed: "Δεν βγήκε slicing. Άνοιξε το αρχείο στο Bambu Studio για να δεις γιατί.", sliceCancelled: "Ο έλεγχος σταμάτησε.", badStl: "δεν είναι έγκυρο αρχείο STL",
 };
 const en = {
+  navAbout: "About", close: "Close", abVer: "Version {v} · {s}", abWeb: "Website",
+  abWhat: "Add a 3MF or STL model and get a file ready for your own Bambu Lab printer, with settings for the filament, the nozzles and the supports.",
+  abBy: "Made by MakeTech and free to use.", abCheck: "Check for a new version", abChecking: "Checking…", abLast: "You have the latest", abNewer: "{v} is out, click to download", abOffline: "No connection",
+  abGet: "Download for Windows and Mac", abNew: "What's new", abBug: "Report a problem", abBugBody: "What you did:\n\nWhat happened:\n\nPrinter and filament:\n\nVersion: {v}, {s}", abShare: "Send it to a friend", abCopy: "Copy link", abCopied: "Copied",
+  abCode: "Source code and license", abNote: "Your models stay on your computer. Independent tool, not affiliated with Bambu Lab.",
   
   dark: "Dark theme", light: "Light theme", drop: "Drop .3mf or .stl here", dropOr: "or click to choose", remove: "Remove", 
   printer: "Printer", nozzle: "Nozzle", material: "Material", filament: "Filament", goal: "Goal", support: "Support",

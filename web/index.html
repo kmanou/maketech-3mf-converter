@@ -10,7 +10,7 @@
 </head>
 <body>
 <header class="head"><img src="assets/km-mark-dark-bg.svg" alt="MakeTech"><h1>3MF Converter</h1>
-<nav id="nav"><button type="button" class="tb" data-view="queue" data-i="file-box"><span data-t="navConvert"></span></button><button type="button" class="tb" data-view="test" data-i="flask-conical"><span data-t="navTest"></span></button><button type="button" class="tb" data-view="fix" data-i="life-buoy"><span data-t="navFix"></span></button><button type="button" class="tb" data-view="help" data-i="book-open"><span data-t="navHelp"></span></button></nav>
+<nav id="nav"><button type="button" class="tb" data-view="queue" data-i="file-box"><span data-t="navConvert"></span></button><button type="button" class="tb" data-view="test" data-i="flask-conical"><span data-t="navTest"></span></button><button type="button" class="tb" data-view="fix" data-i="life-buoy"><span data-t="navFix"></span></button><button type="button" class="tb" data-view="help" data-i="book-open"><span data-t="navHelp"></span></button><button type="button" class="tb" id="aboutOpen" aria-haspopup="dialog" data-i="info"><span data-t="navAbout"></span></button></nav>
 <button type="button" class="tb" id="lang" data-i="languages"><span id="langName"></span></button><button type="button" class="tb" id="theme"><span class="sun" data-i="sun"></span><span class="moon" data-i="moon"></span></button></header>
 <div id="news" hidden><span id="newsText"></span><button type="button" class="b" id="newsGo" data-t="newsGo"></button><button type="button" class="b" id="newsNo" data-t="newsNo"></button></div>
 <input type="file" id="file" accept=".3mf,.stl" multiple>
@@ -76,6 +76,16 @@
 <div class="line" id="ifaceRow"><label for="iface" data-t="contact"></label><select id="iface"></select></div><p class="mut sm" id="ctNote"></p></div>
 <div id="b-res"><p id="msg" role="status"></p><div id="verifyOut"></div></div>
 </div>
+<dialog id="about" aria-labelledby="abName"><div class="abh"><img src="assets/km-mark-dark-bg.svg" alt="MakeTech"><div><h2 id="abName">MakeTech 3MF Converter</h2><p id="abVer"></p></div><button type="button" class="x" id="abClose">×</button></div>
+<div class="abb"><p data-t="abWhat"></p><p class="mut" data-t="abBy"></p>
+<a class="b go" href="https://www.maketech.eu" target="_blank" rel="noopener" data-i="globe"><span>www.maketech.eu</span></a>
+<div class="abl"><button type="button" id="abCheck" data-i="refresh-cw" hidden><span data-t="abCheck"></span><small id="abState" aria-live="polite"></small></button>
+<a id="abGet" href="https://github.com/kmanou/maketech-3mf-converter/releases/latest" target="_blank" rel="noopener" data-i="download"><span data-t="abGet"></span><small>GitHub</small></a>
+<button type="button" id="abNew" aria-expanded="false" aria-controls="abList" data-i="list"><span data-t="abNew"></span><small id="abNewV"></small></button><div id="abList" hidden></div>
+<a id="abBug" target="_blank" rel="noopener" data-i="bug"><span data-t="abBug"></span><small>GitHub</small></a>
+<button type="button" id="abShare" data-i="share-2"><span data-t="abShare"></span><small id="abCopied" aria-live="polite"></small></button>
+<a href="https://github.com/kmanou/maketech-3mf-converter" target="_blank" rel="noopener" data-i="code"><span data-t="abCode"></span><small>AGPL-3.0</small></a></div>
+<p class="mut sm" data-t="abNote"></p><p class="mut sm">© 2026 MakeTech</p></div></dialog>
 <div id="pop" role="tooltip" hidden></div>
 <script type="module" src="app.js"></script>
 </body>

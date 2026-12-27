@@ -126,7 +126,7 @@ fn open_in_studio(path: String) -> Result<(), String> {
 }
 
 fn allowed(url: &str) -> bool {
-    PAGES.iter().any(|p| url.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with('/'))) && url.chars().all(|c| c.is_ascii_alphanumeric() || ":/.-_".contains(c))
+    PAGES.iter().any(|p| url.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with('/'))) && url.chars().all(|c| c.is_ascii_alphanumeric() || ":/.-_?=&%".contains(c))
 }
 
 /// Opens one of this project's own pages in the default browser.
@@ -138,7 +138,21 @@ fn open_link(url: String) -> Result<(), String> {
 }
 
 fn main() {
-    tauri::Builder::default().invoke_handler(tauri::generate_handler![save_file, open_project, slice, cancel_slice, open_in_studio, open_link])
+    let app = tauri::Builder::default();
+    // On a Mac "About" is in the app's own menu and opens the same window as the button.
+    #[cfg(target_os = "macos")]
+    let app = app.menu(|h| {
+        use tauri::menu::{Menu, MenuItem, MenuItemKind};
+        let menu = Menu::default(h)?;
+        if let Some(MenuItemKind::Submenu(first)) = menu.items()?.into_iter().next() {
+            first.remove_at(0)?;
+            first.insert(&MenuItem::with_id(h, "about", "About MakeTech 3MF Converter", true, None::<&str>)?, 0)?;
+        }
+        Ok(menu)
+    }).on_menu_event(|h, e| {
+        if e.id().0 == "about" { if let Some(w) = h.get_webview_window("main") { let _ = w.set_focus(); let _ = w.eval("document.getElementById('aboutOpen').click()"); } }
+    });
+    app.invoke_handler(tauri::generate_handler![save_file, open_project, slice, cancel_slice, open_in_studio, open_link])
         .run(tauri::generate_context!()).expect("could not start");
 }
 
@@ -148,6 +162,7 @@ mod tests {
     fn links() {
         assert!(super::allowed("https://github.com/kmanou/maketech-3mf-converter/releases/tag/v1.2.0"));
         assert!(super::allowed("https://www.maketech.eu/"));
+        assert!(super::allowed("https://github.com/kmanou/maketech-3mf-converter/issues/new?body=%CE%A4%0A1.4.0%2C%20Mac"));
         assert!(!super::allowed("https://www.maketech.eu.example.com/"));
         assert!(!super::allowed("file:///C:/Windows/System32/calc.exe"));
     }

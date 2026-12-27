@@ -46,6 +46,9 @@ jobs:
           print((r.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n"))
           EOF
           swift /tmp/read.swift | tee /tmp/text.txt; grep -q "Which printer" /tmp/text.txt
+          # The About item of the app's menu. Only reported: the runner may not allow driving the menu.
+          osascript -e 'tell application "System Events" to tell process "maketech-3mf-converter" to click menu item 1 of menu 1 of menu bar item 2 of menu bar 1' || true
+          sleep 4; screencapture -x app.png; swift /tmp/read.swift | grep -i "maketech.eu" && echo "ok   About from the menu" || echo "::warning::About from the menu was not seen"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: mac-pictures, path: "*.png" }

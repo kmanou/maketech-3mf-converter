@@ -34,6 +34,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             with g.expect_download() as d: g.click(".t [data-run]")
             c = json.loads(zipfile.ZipFile(d.value.path()).read("Metadata/project_settings.config")); check("converted file", c["printer_model"] == "Bambu Lab H2D", d.value.suggested_filename)
         for v in ("test", "fix", "help", "queue"): g.click(f"#nav [data-view={v}]"); g.wait_for_timeout(700); check(v, g.is_visible("#v-" + v) and g.evaluate("document.documentElement.scrollWidth<=innerWidth+1"))
+        g.click("#aboutOpen"); g.wait_for_timeout(700); check("about", g.is_visible("#about") and json.load(open("web/version.json"))["version"] in g.inner_text("#abVer") and g.is_visible("#abCheck") == desktop, g.inner_text("#abVer")); g.click("#abNew"); check("what's new", g.is_visible("#abList li"))
+        check("report link", "issues/new?body=" in g.get_attribute("#abBug", "href")); g.screenshot(path=f"ui-about-{'desktop' if desktop else 'web'}.png"); g.click("#abClose"); check("about closes", not g.is_visible("#about"))
         g.screenshot(path=f"ui-{'desktop' if desktop else 'web'}.png", full_page=True); check("no errors", not errs, errs)
     b.close()
 print("problems:", bad); sys.exit(bool(bad))
