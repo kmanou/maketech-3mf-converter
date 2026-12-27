@@ -1,0 +1,40 @@
+name: Mac app
+on:
+  push: { branches: [main], paths: ["src-tauri/**", ".github/workflows/mac.yml"] }
+  workflow_dispatch:
+  workflow_call:
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: cargo test --release
+        working-directory: src-tauri
+      - run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app,dmg
+      - name: Collect files
+        run: |
+          mkdir out
+          cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg out/MakeTech-3MF-Converter-mac.dmg
+          APP="$(ls -d src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app)"
+          codesign --verify --deep --strict "$APP" && lipo -archs "$APP"/Contents/MacOS/*
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: out }
+      - name: Test the screens in Safari's engine
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install playwright && /tmp/v/bin/playwright install webkit
+          /tmp/v/bin/python tools/ui_test.py webkit
+      - name: Slice with Bambu Studio
+        run: |
+          brew install --cask bambu-studio
+          node tools/convert-cli.mjs piece /tmp/piece.3mf
+          cd src-tauri && PROJECT=/tmp/piece.3mf cargo test --release -- --ignored --nocapture
+      - name: Start the app from the disk image
+        run: |
+          hdiutil attach out/MakeTech-3MF-Converter-mac.dmg -mountpoint /tmp/dmg -nobrowse
+          cp -R /tmp/dmg/*.app /Applications/ && open "/Applications/MakeTech 3MF Converter.app"
+          sleep 12; pgrep -fl maketech-3mf-converter; screencapture -x app.png || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: mac-pictures, path: "*.png" }

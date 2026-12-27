@@ -8,10 +8,28 @@ use tauri::{ipc::{InvokeBody, Request, Response}, AppHandle, Manager};
 static STOPS: AtomicUsize = AtomicUsize::new(0);
 const PAGES: [&str; 2] = ["https://github.com/kmanou/maketech-3mf-converter", "https://www.maketech.eu"];
 
+#[cfg(target_os = "macos")]
+fn studio() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Applications"));
+    std::iter::once(PathBuf::from("/Applications")).chain(home)
+        .map(|d| d.join("BambuStudio.app/Contents/MacOS/BambuStudio")).find(|p| p.is_file())
+}
+
+#[cfg(not(target_os = "macos"))]
 fn studio() -> Option<PathBuf> {
     ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(|k| std::env::var_os(k))
         .flat_map(|d| [PathBuf::from(&d).join("Bambu Studio"), PathBuf::from(&d).join("Programs").join("Bambu Studio")])
         .map(|d| d.join("bambu-studio.exe")).find(|p| p.is_file())
+}
+
+/// Opens a project in Bambu Studio's window.
+fn show(exe: &Path, project: &Path) -> Result<(), String> {
+    // On a Mac the app bundle has to be started by the system, not by its inner program.
+    #[cfg(target_os = "macos")]
+    let mut cmd = { let mut c = Command::new("open"); c.arg("-a").arg(exe.ancestors().nth(3).ok_or("noStudio")?); c };
+    #[cfg(not(target_os = "macos"))]
+    let mut cmd = Command::new(exe);
+    cmd.arg(project).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 fn hidden(cmd: &mut Command) -> &mut Command {
@@ -50,7 +68,7 @@ async fn open_project(app: AppHandle, req: Request<'_>) -> Result<String, String
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = free_path(&dir, &suggested(&req));
     fs::write(&path, body(&req)?).map_err(|e| e.to_string())?;
-    Command::new(exe).arg(&path).spawn().map_err(|e| e.to_string())?;
+    show(&exe, &path)?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -104,7 +122,7 @@ fn run_slice(data: &[u8]) -> Result<Vec<u8>, String> {
 fn open_in_studio(path: String) -> Result<(), String> {
     let p = Path::new(&path);
     if !p.is_file() || p.extension().and_then(|e| e.to_str()) != Some("3mf") { return Err("failed".into()) }
-    Command::new(studio().ok_or("noStudio")?).arg(p).spawn().map(|_| ()).map_err(|e| e.to_string())
+    show(&studio().ok_or("noStudio")?, p)
 }
 
 fn allowed(url: &str) -> bool {
@@ -115,7 +133,8 @@ fn allowed(url: &str) -> bool {
 #[tauri::command]
 fn open_link(url: String) -> Result<(), String> {
     if !allowed(&url) { return Err("failed".into()) }
-    Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn().map(|_| ()).map_err(|e| e.to_string())
+    let (cmd, args) = if cfg!(target_os = "macos") { ("open", vec![url.as_str()]) } else { ("rundll32", vec!["url.dll,FileProtocolHandler", &url]) };
+    Command::new(cmd).args(args).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -136,6 +155,14 @@ mod tests {
     fn reasons() {
         assert_eq!(super::reason(r#"{"return_code":-102,"error_string":"No."}"#).as_deref(), Some("slice:No."));
         assert_eq!(super::reason(r#"{"return_code":0,"error_string":"Success."}"#), None);
+    }
+    /// Slices a real project with the installed Bambu Studio: PROJECT=/full/path.3mf cargo test -- --ignored
+    #[test]
+    #[ignore]
+    fn slices() {
+        let out = super::run_slice(&std::fs::read(std::env::var("PROJECT").unwrap()).unwrap()).unwrap();
+        assert!(out.starts_with(b"PK") && out.len() > 10_000);
+        println!("sliced: {} bytes", out.len());
     }
     #[test]
     fn free_names() {
