@@ -24,7 +24,7 @@ _cache = {}
 
 def load(d, n):
     if (d, n) not in _cache:
-        c = json.load(open(f"{BBL}{d}/{n}.json", encoding="utf-8"))
+        c = json.load(open(f"{BBL}{d}/{n.replace('/', '-')}.json", encoding="utf-8"))
         b = load(d, c["inherits"]) if c.get("inherits") else {}
         for i in c.get("include", []): b.update(load(d, i))
         b.update(c); _cache[d, n] = b
@@ -47,7 +47,7 @@ def all_presets(d, keep):
     out = {}
     for n in names(d):
         if keep(n):
-            try: out[n] = load(d, n)
+            try: v = load(d, n); out[v.get("name", n)] = v
             except FileNotFoundError: pass
     return out
 
@@ -114,7 +114,7 @@ def build(model, T):
             o["processes"][mode] = {"name": n, "set": d}
         for n in sorted(compat(FIL, m), key=lambda n: ("Basic" not in n and "HF" not in n, n.startswith("Generic"), n)):
             mat, alias = material(n), n.split(" @")[0]
-            if not (mat or alias == "Bambu Support for ABS") or alias in o["filaments"]: continue
+            if not (mat or alias in ("Bambu Support for ABS", "Bambu Support For PLA", "Bambu Support For PLA/PETG")) or alias in o["filaments"]: continue
             p = FIL[n]; s = {}
             for k, l in per.items():
                 v = p.get(k, t[k][:l]); v = v if isinstance(v, list) else [v]

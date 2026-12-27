@@ -10,7 +10,7 @@ Models are processed on your computer and are not uploaded anywhere.
 
 - Converts projects made for another printer, or plain 3MF files, to 16 Bambu Lab printers with 0.4 or 0.6 nozzles.
 - Uses Bambu Studio's own profiles for PLA, PETG, ABS, ASA and TPU filaments.
-- Prints the support layers that touch the model in a different material (PLA with PETG, and the reverse), so supports come off cleanly.
+- Prints the support layers that touch the model in a different material (PLA with PETG, and the reverse), so supports come off cleanly. You can pick that material, and on printers with two nozzles which side prints the model.
 - Suggests a 0.6 nozzle only for large, simple models. Thin walls, narrow gaps and parts that fit together stay on 0.4.
 - Keeps the author's own settings, such as wall count and infill, and lists what changes.
 - Shows the model in 3D with its supports (approximate) and the layers in the other material.

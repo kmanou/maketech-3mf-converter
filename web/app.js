@@ -1,4 +1,4 @@
-import { readZip, analyze, convert, flowInfo, interfaceFor, filamentsOf, profileName, matOf, writeZip, put, text } from "./convert.js";
+import { readZip, analyze, convert, flowInfo, interfaceFor, contactsFor, sidesFor, filamentsOf, profileName, matOf, writeZip, put, text } from "./convert.js";
 import { t, setLang, getLang, LANGS } from "./i18n.js";
 import { createPreview } from "./preview.js";
 import { supportAreas, supportShapes } from "./supports.js";
@@ -8,14 +8,14 @@ const el = (n, x, c) => { const e = document.createElement(n); if (x != null) e.
 const store = { get(k) { try { return JSON.parse(localStorage.getItem("mt3mf-" + k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem("mt3mf-" + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const json = u => fetch(u).then(r => r.json()), tauri = window.__TAURI__?.core;
 const INDEX = await json("./data/index.json"), cache = {};
-const DEF = { printer: "h2d", nozzle: null, mat: "PLA", filament: "", mode: "smart", support: "author", swap: true, bottom: true, highFlow: false, maxFlow: 0 };
+const DEF = { printer: "h2d", nozzle: null, mat: "PLA", filament: "", mode: "smart", support: "author", swap: true, bottom: true, highFlow: false, maxFlow: 0, iface: "", side: "auto" };
 const NAME_ORDER = ["h2d", "h2d-pro", "h2c", "h2s", "h3c", "x2d", "p3c", "p2s", "p1s", "p1p", "x1-carbon", "x1e", "x1", "a2l", "a1", "a1-mini"];
 const HARD = /-CF|-GF|Glow|Metal|Sparkle/;
 
 let S = { ...DEF, ...store.get("last") }, D = null, items = [], cur = 0, busy = false, view = null, viewKey = "", nozzleTouched = !!S.nozzle, seq = 0;
 const item = () => items[cur], info = () => item()?.info, ready = () => items.filter(i => i.info);
 const load = async slug => cache[slug] ??= await json(`./data/${slug}.json`);
-const optsFor = nz => ({ nozzle: nz ?? S.nozzle, filament: S.filament, mode: S.mode, support: S.support, swap: S.swap, bottom: S.bottom, highFlow: S.highFlow, maxFlow: S.maxFlow });
+const optsFor = nz => ({ nozzle: nz ?? S.nozzle, filament: S.filament, mode: S.mode, support: S.support, swap: S.swap, bottom: S.bottom, highFlow: S.highFlow, maxFlow: S.maxFlow, iface: S.iface, side: S.side });
 const errText = e => t(e?.message ?? String(e));
 
 /* ---------- options ---------- */
@@ -26,6 +26,8 @@ function fixState() {
   const nz = S.nozzle ?? "0.4", F = filamentsOf(D, nz);
   if (!F[S.mat]) S.mat = Object.keys(F)[0];
   if (!F[S.mat].includes(S.filament)) S.filament = F[S.mat][0];
+  if (!contactsFor(D, nz, S.filament).includes(S.iface)) S.iface = "";
+  if (!["auto", "left", "right"].includes(S.side)) S.side = "auto";
 }
 function update(p) { Object.assign(S, p); fixState(); store.set("last", S); $("msg").textContent = ""; $("checkOut").replaceChildren(); render(); }
 async function setPrinter(slug, keepSwap) { if (!INDEX.some(p => p.slug === slug)) slug = DEF.printer; D = await load(slug); update({ printer: slug, ...(keepSwap ? {} : { swap: D.toolchange }) }); }
@@ -43,13 +45,19 @@ function render() {
   $("filament").replaceChildren(...F[S.mat].map(f => { const e = el("option", f); e.value = f; return e; })); $("filament").value = S.filament;
   $("modeHint").textContent = t(S.mode + "H");
   const fi = flowInfo(D, { ...o, nozzle: nz ?? "0.4" }); $("flow").textContent = t(fi.cap < fi.want * 0.75 ? "flowLow" : "flowOk", { f: fi.flow, c: fi.cap, l: fi.layer });
-  const iface = interfaceFor(D, nz ?? "0.4", S.filament), sup = S.support === "author" ? (i ? i.sup : true) : S.support !== "off", swap = sup && S.swap && !!iface;
+  const iface = interfaceFor(D, nz ?? "0.4", S.filament, S.iface), sup = S.support === "author" ? (i ? i.sup : true) : S.support !== "off", swap = sup && S.swap && !!iface;
   Object.assign($("swap"), { checked: S.swap && !!iface, disabled: !sup || !iface }); Object.assign($("bottom"), { checked: S.bottom && !!iface, disabled: !swap });
+  const auto = el("option", t("ifaceAuto", { f: interfaceFor(D, nz ?? "0.4", S.filament) })); auto.value = "";
+  $("iface").replaceChildren(auto, ...contactsFor(D, nz ?? "0.4", S.filament).map(f => { const e = el("option", f); e.value = f; return e; })); $("iface").value = S.iface; $("ifaceRow").hidden = !swap;
+  const two = D.extruders > 1, side = sidesFor(D, nz ?? "0.4", S.filament, swap ? iface : null, S.side), sideName = e => t(e === 1 ? "left" : "right").toLowerCase();
+  $("sideRow").hidden = !two; seg("side", ["auto", "left", "right"].map(v => [v, t(v === "auto" ? "sideAuto" : v)]), S.side, v => update({ side: v }));
+  $("sideHint").textContent = t(side.fixed ? "sideFixedH" : "sideAutoH", { a: sideName(side.main), b: sideName(side.other) });
   $("hfRow").hidden = !D.highFlow; $("highFlow").checked = S.highFlow; if (document.activeElement !== $("maxFlow")) $("maxFlow").value = S.maxFlow || "";
 
   const one = v => Array.isArray(v) ? [...new Set(v)].join(", ") : v, row = (...r) => { const e = el("tr"); e.append(el("td", r[0]), el("td", r[1] || "—"), el("td", r[2])); return e; };
   const rows = [row(t("printer"), c.printer_model, D.name), row(t("nozzle"), c.nozzle_diameter?.[0], nz ?? "—"), row(t("filament"), i && one(i.used.map(k => c.filament_settings_id?.[k - 1]).filter(Boolean)), S.filament),
     row(t("profile"), one(c.print_settings_id), nz ? profileName(D, nz, S.mode) : "—"), row(t("layerH"), c.layer_height && `${c.layer_height} mm`, nz ? `${fi.layer} mm` : "—"), row(t("support"), i && t(!i.sup ? "no" : i.paintedSup ? "yesPaint" : "yes"), sup ? t(S.support) : t("no"))];
+  if (two && nz) rows.push(row(t("sideRow"), "", t(side.fixed ? side.main === 1 ? "left" : "right" : "sideAuto")));
   if (swap) rows.push(row(t("contact"), "", iface), row(t("gapRow"), c.support_top_z_distance && `${c.support_top_z_distance} mm`, "0 mm"));
   $("rows").replaceChildren(...rows);
 
@@ -59,6 +67,8 @@ function render() {
   if (swap && (S.mat === "PLA" || S.mat === "PETG")) w.push(t("wDry"));
   if (swap && (S.mat === "ABS" || S.mat === "ASA")) w.push(t("wAbs"));
   if (swap && !D.toolchange) w.push(t("wPurge"));
+  if (side.refused && !item()?.warn?.some(x => x[0] === "sideNo")) w.push(t("sideNo", { f: S.filament }));
+  if (S.printer === "x2d" && side.fixed && side.main === 2) w.push(t("wAux"));
   if (HARD.test(S.filament)) w.push(t("wCF")); if (S.mat === "TPU") w.push(t("wTpu"));
   $("warn").replaceChildren(...w.map(x => el("div", x, "note")));
 
@@ -104,13 +114,13 @@ function renderPreview() {
 }
 
 /* ---------- saved settings ---------- */
-const KEEP = ["printer", "nozzle", "mat", "filament", "mode", "support", "swap", "bottom", "highFlow", "maxFlow"];
+const KEEP = ["printer", "nozzle", "mat", "filament", "mode", "support", "swap", "bottom", "highFlow", "maxFlow", "iface", "side"];
 let prefs = store.get("prefs") ?? {}, prefSel = "";
 function renderPrefs() {
   const none = el("option", t("prefNone")); none.value = ""; $("prefs").replaceChildren(none, ...Object.keys(prefs).sort().map(n => { const e = el("option", n); e.value = n; return e; }));
   $("prefs").value = prefSel in prefs ? prefSel : ""; $("prefDel").disabled = !$("prefs").value; if (!$("prefMsg").dataset.s) $("prefMsg").textContent = t("prefHint");
 }
-$("prefs").onchange = async e => { prefSel = e.target.value; const p = prefs[prefSel]; if (!p) return render(); nozzleTouched = !!p.nozzle; Object.assign(S, p); await setPrinter(S.printer, true); };
+$("prefs").onchange = async e => { prefSel = e.target.value; const p = prefs[prefSel]; if (!p) return render(); nozzleTouched = !!p.nozzle; Object.assign(S, { iface: "", side: "auto" }, p); await setPrinter(S.printer, true); };
 $("prefSave").onclick = () => { const n = $("prefName").value.trim() || prefSel; if (!n) return $("prefName").focus(); prefs[n] = Object.fromEntries(KEEP.map(k => [k, S[k]])); prefSel = n; $("prefName").value = ""; store.set("prefs", prefs); $("prefMsg").dataset.s = 1; $("prefMsg").textContent = t("prefSaved"); renderPrefs(); };
 $("prefDel").onclick = () => { delete prefs[prefSel]; prefSel = ""; store.set("prefs", prefs); renderPrefs(); };
 
@@ -199,6 +209,7 @@ setLang(store.get("lang") ?? (navigator.language?.startsWith("el") ? "el" : "en"
 $("lang").onchange = e => { setLang(e.target.value); store.set("lang", getLang()); $("prefMsg").dataset.s = ""; $("msg").textContent = ""; render(); };
 for (const s of [...INDEX].sort((a, b) => (NAME_ORDER.indexOf(a.slug) + 99) % 99 - (NAME_ORDER.indexOf(b.slug) + 99) % 99)) { const e = el("option", s.name); e.value = s.slug; $("printer").append(e); }
 $("printer").onchange = e => setPrinter(e.target.value);
+$("iface").onchange = e => update({ iface: e.target.value });
 $("filament").onchange = e => update({ filament: e.target.value });
 for (const k of ["swap", "bottom", "highFlow"]) $(k).onchange = e => update({ [k]: e.target.checked });
 $("maxFlow").oninput = e => { const v = +e.target.value; update({ maxFlow: v >= 1 && v <= 60 ? v : 0 }); };

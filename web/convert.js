@@ -185,13 +185,23 @@ export const profileName = (D, nz, mode) => procOf(D, nz, mode).name;
 export const matOf = f => /^(?:Bambu|Generic) (PLA|PETG|ABS|ASA|TPU)\b/.exec(f)?.[1];
 /** Filaments the printer's own profiles allow, grouped by material. */
 export function filamentsOf(D, nz) { const o = {}; for (const f of Object.keys(D.nozzles[nz].filaments)) { const m = matOf(f); if (m) (o[m] ??= []).push(f); } return o; }
-/** Release material for the support contact layers, or null when there is no good one. */
-export function interfaceFor(D, nz, f) {
-  const m = matOf(f), has = D.nozzles[nz].filaments, own = f.startsWith("Generic"), pick = l => l.find(x => x in has) ?? null;
-  const petg = ["Bambu PETG HF", "Bambu PETG Basic"], pla = ["Bambu PLA Basic", "Bambu PLA Pure", "Bambu PLA Lite"];
-  if (m === "PLA") return pick(own ? ["Generic PETG", ...petg] : [...petg, "Generic PETG"]);
-  if (m === "PETG") return pick(own ? ["Generic PLA", ...pla] : [...pla, "Generic PLA"]);
-  return m === "ABS" || m === "ASA" ? pick(["Bambu Support for ABS"]) : null;
+const own = f => f.startsWith("Generic");
+/** Materials that release from filament f, best first. Empty when there is no good one. */
+export function contactsFor(D, nz, f) {
+  const m = matOf(f), all = Object.keys(D.nozzles[nz].filaments), only = (...l) => l.filter(x => all.includes(x));
+  const brand = l => own(f) ? [...l.filter(own), ...l.filter(x => !own(x))] : l;
+  if (m === "PLA") return [...brand(only("Bambu PETG HF", "Bambu PETG Basic", "Generic PETG")), ...only("Bambu Support For PLA", "Bambu Support For PLA/PETG")];
+  if (m === "PETG") return [...brand(only("Bambu PLA Basic", "Bambu PLA Pure", "Bambu PLA Lite", "Bambu PLA Matte", "Generic PLA")), ...only("Bambu Support For PLA/PETG")];
+  return m === "ABS" || m === "ASA" ? only("Bambu Support for ABS") : [];
+}
+/** Contact material to use: the wanted one if it suits f, otherwise the best one, or null. */
+export function interfaceFor(D, nz, f, want) { const l = contactsFor(D, nz, f); return l.includes(want) ? want : l[0] ?? null; }
+/** Which nozzle prints what: 1 = left, 2 = right. fixed: chosen by the user and possible with these filaments. */
+export function sidesFor(D, nz, f, iface, want) {
+  if (D.extruders < 2) return { main: 1, other: 1, fixed: false, refused: false };
+  const can = (x, e) => !x || (+(filSet(D, nz, x).filament_printable?.[0] ?? 3) >> (e - 1) & 1) === 1, w = { left: 1, right: 2 }[want];
+  const ok = !!w && can(f, w) && can(iface, 3 - w), main = ok ? w : D.master;
+  return { main, other: 3 - main, fixed: ok, refused: !!w && !ok };
 }
 const filSet = (D, nz, name) => ({ ...D.filamentBase, ...D.nozzles[nz].filaments[name] });
 /** Speed (mm/s) at which the filament reaches its flow limit. */
@@ -227,12 +237,13 @@ export async function convert(files, info, D, o) {
   if (supKind === "tree") Object.assign(c, { enable_support: "1", support_type: "tree(auto)", support_style: "default" });
   if (supKind === "normal") Object.assign(c, { enable_support: "1", support_type: "normal(auto)", support_style: "default" });
   if (supKind === "off") c.enable_support = "0";
-  const supOn = supKind === "author" ? info.sup : supKind !== "off", iface = interfaceFor(D, o.nozzle, o.filament), swap = supOn && o.swap && !!iface;
+  const supOn = supKind === "author" ? info.sup : supKind !== "off", iface = interfaceFor(D, o.nozzle, o.filament, o.iface), swap = supOn && o.swap && !!iface;
   // 5. filaments
   const nModel = Math.max(...info.used), names = Array(nModel).fill(o.filament); if (swap) names.push(iface);
   const n = names.length, sets = names.map(f => filSet(D, o.nozzle, f));
   for (const k of Object.keys(D.perFilament)) c[k] = sets.flatMap(s => s[k]);
-  const main = String(E > 1 ? D.master : 1), other = String(E > 1 ? 3 - D.master : 1);
+  const side = sidesFor(D, o.nozzle, o.filament, swap ? iface : null, o.side), main = String(side.main), other = String(side.other), mapMode = side.fixed ? "Manual" : "Auto For Flush";
+  if (side.refused) warn.push(["sideNo", { f: o.filament }]);
   const col = Array.from({ length: n }, (_, i) => swap && i === n - 1 ? (/^#(F|E|D)/i.test(src.filament_colour?.[0] ?? "") ? "#F08C46" : "#FFFFFF") : src.filament_colour?.[i] || "#8E9089");
   Object.assign(c, { filament_colour: col, filament_multi_colour: [...col], filament_colour_type: Array(n).fill("0"), default_filament_colour: Array(n).fill(""), filament_diameter_map: Array(n).fill(o.nozzle), filament_nozzle_map: Array(n).fill("0"),
     filament_map: names.map((_, i) => swap && i === n - 1 ? other : main), filament_volume_map: Array(n).fill(hf ? "1" : "0"), filament_self_index: names.flatMap((_, i) => Array(F).fill(String(i + 1))),
@@ -243,7 +254,7 @@ export async function convert(files, info, D, o) {
   // 6. build plate
   const mt = matOf(o.filament), bed = src.curr_bed_type, coldBad = mt !== "PLA" || swap;
   c.curr_bed_type = bed && !(coldBad && /cool|supertack/i.test(bed)) ? bed : "Textured PEI Plate";
-  if (bed && bed !== c.curr_bed_type) warn.push(["coldPlate", { bed, mat: swap && mt === "PLA" ? "PETG" : mt }]);
+  if (bed && bed !== c.curr_bed_type) warn.push(["coldPlate", { bed, mat: swap && mt === "PLA" ? iface : mt }]);
   // 7. positions: from the bed in the file to the target bed
   const [bw, bh] = info.bed ?? [W, H];
   let ms = info.ms, model = await text(files, "3D/3dmodel.model");
@@ -258,7 +269,7 @@ export async function convert(files, info, D, o) {
     for (const [h, g] of rest) { groups.push(g); from.push(p); moved.push(g); warn.push(["ownPlate", { h, names: g.map(i => info.meshes[i].name || info.meshes[i].id).join(", "), p: groups.length }]); }
   }
   const P = groups.length, cols = Math.ceil(Math.sqrt(P));
-  const [L, R] = E > 1 && swap ? [D.reach[0] + 2, D.reach[1] - 2] : [2, W - 2], shift = {}, tx = [], ty = [];
+  const [L, R] = E > 1 && swap ? [D.reach[0] + 2, D.reach[1] - 2] : side.fixed ? (a => [Math.min(...a) + 2, Math.max(...a) - 2])(D.template.extruder_printable_area[side.main - 1].split(",").map(q => +q.split("x")[0])) : [2, W - 2], shift = {}, tx = [], ty = [];
   groups.forEach((g, p) => {
     const ox = from[p] % srcCols * bw * 1.2, oy = -Math.floor(from[p] / srcCols) * bh * 1.2, nx = p % cols * W * 1.2, ny = -Math.floor(p / cols) * H * 1.2;
     if (!g.length) { tx.push("15"); ty.push(String(H - 60)); return; }
@@ -267,7 +278,10 @@ export async function convert(files, info, D, o) {
     if (!src.printer_model) { dx = W / 2 - (b[0] + b[2]) / 2 + ox; dy = H / 2 - (b[1] + b[3]) / 2 + oy; }
     const x0 = b[0] - ox + dx, x1 = b[2] - ox + dx, y0 = b[1] - oy + dy, y1 = b[3] - oy + dy;
     if (x1 - x0 > R - L || y1 - y0 > H - 4) warn.push(["noFit", { p: p + 1, w: Math.round(x1 - x0), d: Math.round(y1 - y0), bw: Math.round(R - L), bd: H - 4 }]);
-    else { dx += x0 < L ? L - x0 : x1 > R ? R - x1 : 0; dy += y0 < 2 ? 2 - y0 : y1 > H - 2 ? H - 2 - y1 : 0; }
+    else {
+      // On two-nozzle printers leave room for brim and supports next to the strip one nozzle cannot reach.
+      const e = E > 1 && (swap || side.fixed) ? Math.max(0, Math.min(12, (R - L - (x1 - x0)) / 2)) : 0;
+      dx += x0 < L + e ? L + e - x0 : x1 > R - e ? R - e - x1 : 0; dy += y0 < 2 ? 2 - y0 : y1 > H - 2 ? H - 2 - y1 : 0; }
     const tall = Math.max(...g.map(i => info.meshes[i].box[5])); if (tall > D.height) warn.push(["tooTall", { p: p + 1, h: Math.round(tall), max: D.height }]);
     const at = Object.fromEntries(g.map(i => [i, [dx, dy]])), boxOf = i => { const q = info.meshes[i].box, [a, b] = at[i]; return [q[0] - ox + a, q[1] - oy + b, q[3] - ox + a, q[4] - oy + b]; };
     // Automatic supports grow sideways: spread the parts when they are too close for that.
@@ -318,11 +332,12 @@ export async function convert(files, info, D, o) {
     let block = "";
     for (const i of g) ms = ms.replace(new RegExp(`[ \\t]*<model_instance>\\s*<metadata key="object_id" value="${info.meshes[i].id}"/>\\s*<metadata key="instance_id" value="${info.meshes[i].inst}"/>[\\s\\S]*?</model_instance>\\r?\\n?`), x => { block += x; return ""; });
     const at = ms.lastIndexOf("</plate>") + 8;
-    ms = ms.slice(0, at) + `\n  <plate>\n    <metadata key="plater_id" value="${srcP + q + 1}"/>\n    <metadata key="plater_name" value=""/>\n    <metadata key="locked" value="false"/>\n    <metadata key="filament_map_mode" value="Auto For Flush"/>\n    <metadata key="filament_maps" value=""/>\n    <metadata key="filament_volume_maps" value=""/>\n${block}  </plate>` + ms.slice(at);
+    ms = ms.slice(0, at) + `\n  <plate>\n    <metadata key="plater_id" value="${srcP + q + 1}"/>\n    <metadata key="plater_name" value=""/>\n    <metadata key="locked" value="false"/>\n    <metadata key="filament_map_mode" value=""/>\n    <metadata key="filament_maps" value=""/>\n    <metadata key="filament_volume_maps" value=""/>\n${block}  </plate>` + ms.slice(at);
   });
   const maps = c.filament_map.join(" "), vm = c.filament_volume_map.join(" ");
-  ms = ms.replace(/<plate>[\s\S]*?<\/plate>/g, pl => pl.replace(/(key="filament_maps" value=")[^"]*/, "$1" + maps).replace(/(key="filament_volume_maps" value=")[^"]*/, "$1" + vm).replace(/(key="filament_map_mode" value=")[^"]*/, "$1Auto For Flush").replace(/[ \t]*<metadata key="gcode_file"[^>]*>\r?\n?/g, ""));
-  c.filament_map_mode = "Auto For Flush";
+  const need = [["filament_map_mode", mapMode], ["filament_maps", maps], ["filament_volume_maps", vm]];
+  ms = ms.replace(/<plate>[\s\S]*?<\/plate>/g, pl => need.reduce((q, [k, v]) => q.includes(`key="${k}"`) ? q : q.replace("<plate>", `<plate>\n    <metadata key="${k}" value="${v}"/>`), pl).replace(/(key="filament_maps" value=")[^"]*/, "$1" + maps).replace(/(key="filament_volume_maps" value=")[^"]*/, "$1" + vm).replace(/(key="filament_map_mode" value=")[^"]*/, "$1" + mapMode).replace(/[ \t]*<metadata key="gcode_file"[^>]*>\r?\n?/g, ""));
+  c.filament_map_mode = mapMode;
   // 9. differences from the official profile, so Bambu Studio can show them
   const changed = D.processKeys.concat("support_bottom_interface_spacing", "independent_support_layer_height", "support_interface_not_for_body").filter((k, i, a) => a.indexOf(k) === i && !(k in D.perFilament) && !eq(c[k], preset[k])).sort();
   c.different_settings_to_system = [changed.join(";"), ...names.map((_, i) => +o.maxFlow > 0 && i < nModel ? "filament_max_volumetric_speed" : ""), ""];

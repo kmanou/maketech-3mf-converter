@@ -77,3 +77,5 @@ input:focus-visible,summary:focus-visible,canvas:focus-visible{outline:2px solid
 #check{margin-top:14px;width:100%}
 #checkOut table{margin-top:8px}
 @media (max-width:560px){.tools{width:100%}}
+.sub{margin:0 0 10px 26px}.sub select{max-width:100%}
+#sideRow{margin-top:10px}
