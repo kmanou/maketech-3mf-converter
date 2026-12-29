@@ -20,7 +20,7 @@ const KINDS = [["one", ["a1-mini", "a1", "a2l", "p1p", "p1s", "p2s", "x1", "x1-c
 const HARD = /-CF|-GF|Glow|Metal|Sparkle/;
 
 /* ---------- state: G for the whole app, one set of settings per file ---------- */
-const FILE_DEF = { mat: "PLA", filament: "", mode: "smart", support: "author", swap: true, bottom: true, maxFlow: 0, iface: "", side: "auto" };
+const FILE_DEF = { mat: "PLA", filament: "", mode: "smart", support: "author", swap: true, bottom: true, hotSwap: false, hotBottom: true, maxFlow: 0, iface: "", side: "auto" };
 const G_DEF = { printer: "h2d", nozzle: "0.4", types: {}, verify: true, seen: false, kg: {}, kwh: 0.2, w: 200, h: 0.5, lab: 0, pro: 0 };
 const pick = (o, d) => Object.fromEntries(Object.keys(d).map(k => [k, o?.[k] ?? d[k]]));
 const last = store.get("last"), G = { ...pick(last, G_DEF), seen: last?.seen ?? !!last }, base = pick(last, FILE_DEF);
@@ -28,7 +28,10 @@ let D = null, items = [], cur = 0, busy = false, view = null, viewKey = "", seq 
 const item = () => V === "test" ? piece : items[cur], S = () => item()?.s ?? base, info = () => item()?.view ?? item()?.info, ready = () => items.filter(i => i.info);
 const load = async slug => cache[slug] ??= await json(`./data/${slug}.json`);
 const types = (nz = G.nozzle) => typesFor(D, nz, G.types[G.printer]);
-const optsFor = (s = S(), nz = G.nozzle) => ({ ...s, nozzle: nz, types: types(nz) });
+// ABS and ASA need their own support filament, which few people have. Their switches start off and are remembered separately.
+const isHot = s => s.mat === "ABS" || s.mat === "ASA", swapOf = s => !!(isHot(s) ? s.hotSwap : s.swap), bottomOf = s => !!(isHot(s) ? s.hotBottom : s.bottom);
+const setContact = p => update(isHot(S()) ? Object.fromEntries(Object.entries(p).map(([k, v]) => [k === "swap" ? "hotSwap" : "hotBottom", v])) : p);
+const optsFor = (s = S(), nz = G.nozzle) => ({ ...s, swap: swapOf(s), bottom: bottomOf(s), nozzle: nz, types: types(nz) });
 const errText = e => t(e?.message ?? String(e));
 const save_ = () => store.set("last", { ...base, ...G });
 
@@ -42,7 +45,7 @@ function clean() { result = ""; copied = false; $("msg").textContent = ""; $("ve
 function update(p) { Object.assign(S(), p); if (V !== "test") Object.assign(base, p); everyone().forEach(fix); save_(); clean(); render(); }
 function updateAll(p) { Object.assign(G, p); if (!sizesOf(D).includes(G.nozzle)) G.nozzle = "0.4"; everyone().forEach(fix); save_(); clean(); render(); }
 async function setPrinter(slug, keepSwap) {
-  if (!NAME[slug]) slug = G_DEF.printer; D = await load(slug); if (!keepSwap) for (const s of everyone()) s.swap = D.toolchange;
+  if (!NAME[slug]) slug = G_DEF.printer; D = await load(slug); if (!keepSwap) for (const s of everyone()) { s.swap = D.toolchange; s.hotSwap &&= D.toolchange; }
   updateAll({ printer: slug }); for (const it of [...items, piece]) if (it?.turns) await derive(it); render();
 }
 function go(v, p = {}) { V = v; if (v !== "wiz") { ret = false; if (!G.seen) { G.seen = true; save_(); } } if ("step" in p) step = p.step; clean(); render(); scrollTo(0, 0); if (v === "test") openPiece(); }
@@ -70,7 +73,7 @@ function render() {
   for (const k of ["stage", "fil", "ct", "res"]) { const host = [...all(`#v-${V} [data-slot=${k}]`)].find(h => !h.closest("[hidden]")) ?? $("shelf"), b = $("b-" + k); if (b.parentNode !== host) host.append(b); }
   const s = S(), i = info(), F = filamentsOf(D, G.nozzle), n = ready().length;
   $("filament").replaceChildren(); opts($("filament"), F[s.mat].map(f => [f, f]), s.filament);
-  const iface = interfaceFor(D, G.nozzle, s.filament, s.iface), sup = s.support === "author" ? (i ? i.sup || !i.cfg.printer_model : true) : s.support !== "off", swap = sup && s.swap && !!iface;
+  const iface = interfaceFor(D, G.nozzle, s.filament, s.iface), sup = s.support === "author" ? (i ? i.sup || !i.cfg.printer_model : true) : s.support !== "off", swap = sup && swapOf(s) && !!iface;
   renderContact(s, sup, swap, iface);
   if (V === "wiz") renderWizard(s, n); if (V === "queue") renderQueue(s, i, sup, swap, iface, n); if (V === "test") renderTest(s); if (V === "fix") renderFix(s); if (V === "help") renderGuide();
   for (const e of all(".goName")) e.textContent = t(busy ? "busy" : V !== "test" && !n ? "goFile" : tauri ? "openStudio" : "go1");
@@ -79,8 +82,8 @@ function render() {
   if (back && document.activeElement?.id !== back) $(back)?.focus({ preventScroll: true });
 }
 function renderContact(s, sup, swap, iface) {
-  $("ctTiles").hidden = !sup || !iface; Object.assign($("swap"), { checked: swap }); Object.assign($("bottom"), { checked: swap && s.bottom });
-  $("ifaceRow").hidden = !swap; opts($("iface"), [["", t("ifaceAuto", { f: interfaceFor(D, G.nozzle, s.filament) })], ...contactsFor(D, G.nozzle, s.filament).map(f => [f, f])], s.iface);
+  $("ctTiles").hidden = !sup || !iface; Object.assign($("swap"), { checked: swap }); Object.assign($("bottom"), { checked: swap && bottomOf(s) });
+  $("ifaceRow").hidden = !sup || !iface; $("ctNeed").hidden = !sup || !iface || !isHot(s); $("ctNeed").textContent = t("ctNeed", { f: iface }); opts($("iface"), [["", t("ifaceAuto", { f: interfaceFor(D, G.nozzle, s.filament) })], ...contactsFor(D, G.nozzle, s.filament).map(f => [f, f])], s.iface);
   $("ctNote").textContent = !sup ? t("ctOff") : !iface ? t("wNoIface") : swap && !D.toolchange ? t("wPurge") : "";
 }
 const headText = () => { const T = types(), H = headsOf(D, G.nozzle), on = T.filter(Boolean); return `${H.length > 2 ? t("nNozzles", { n: on.length }) : H.length > 1 ? t("heads2") : t("heads1")}, ${G.nozzle} mm, ${[...new Set(on)].join(" + ") || t("empty")}`; };
@@ -212,10 +215,10 @@ function renderPreview() {
   if (view === null) { try { view = createPreview($("view")) ?? false; } catch { view = false; } }
   if (!view) { $("stageMsg").textContent = t("noGL"); return; }
   $("stageMsg").textContent = ""; view.colors("#7fa3d1", "#ff6600", isDark() ? "#3b4d69" : "#b9c3d2", "#d8b56a");
-  const list = (groups[P.hidden ? 0 : +P.value] ?? []).map(k => i.meshes[k]), swap = s.swap && !!interfaceFor(D, G.nozzle, s.filament), draw = s.support !== "off" && showSup;
-  const key = [item().id, P.value, s.support, swap, s.bottom, draw, item().rev ?? 0].join("|");
+  const list = (groups[P.hidden ? 0 : +P.value] ?? []).map(k => i.meshes[k]), swap = swapOf(s) && !!interfaceFor(D, G.nozzle, s.filament), draw = s.support !== "off" && showSup;
+  const key = [item().id, P.value, s.support, swap, bottomOf(s), draw, item().rev ?? 0].join("|");
   if (key !== viewKey) {
-    const parts = list.map(m => { const a = supportAreas(m, needs(i, m), +kvIn(i, m, "support_threshold_angle") || 30); return { box: m.box, ...a, extra: draw ? supportShapes(m, a, { swap, bottom: s.bottom, plateOnly: kvIn(i, m, "support_on_build_plate_only") === "1" }) : { p: [], f: [] } }; });
+    const parts = list.map(m => { const a = supportAreas(m, needs(i, m), +kvIn(i, m, "support_threshold_angle") || 30); return { box: m.box, ...a, extra: draw ? supportShapes(m, a, { swap, bottom: bottomOf(s), plateOnly: kvIn(i, m, "support_on_build_plate_only") === "1" }) : { p: [], f: [] } }; });
     const same = viewKey.split("|"); view.show(parts, same[0] === String(item().id) && same[1] === P.value); viewKey = key; $("legend").dataset.k = parts.some(a => a.flags.includes(1)) ? "1" : "";
   }
   const sw = (cls, k) => { const e = el("span"); e.append(el("i", null, cls), t(k)); return e; }, any = $("legend").dataset.k;
@@ -370,7 +373,7 @@ async function openPiece() {
 }
 function renderTest(s) {
   const F = filamentsOf(D, G.nozzle); seg("mat2", MATS.filter(m => F[m]).map(m => [m, m]), s.mat, v => update({ mat: v, filament: "" }));
-  const f = interfaceFor(D, G.nozzle, s.filament, s.iface); $("testInfo").textContent = `${NAME[G.printer]} ${G.nozzle}. ${s.swap && f ? t("testContact", { f }) : t("testSame")}`;
+  const f = interfaceFor(D, G.nozzle, s.filament, s.iface); $("testInfo").textContent = `${NAME[G.printer]} ${G.nozzle}. ${swapOf(s) && f ? t("testContact", { f }) : t("testSame")}`;
   $("testFix").replaceChildren(...(testProb ? [(() => { const b = el("div", t("testWith", { p: t("pb_" + testProb) }), "tip"); b.append(el("br"), button("testPlain", () => { testProb = ""; clean(); render(); })); return b; })()] : []));
 }
 let fixSeq = 0;
@@ -445,7 +448,7 @@ $("back").onclick = () => ret ? go("queue") : go("wiz", { step: step - 1 }); $("
 $("copyAll").onclick = () => { const s = S(); for (const it of items) it.s = { ...s }; clean(); copied = true; render(); };
 $("iface").onchange = e => update({ iface: e.target.value }); $("filament").onchange = e => update({ filament: e.target.value });
 // The base layers need the top ones, because both use the same second material.
-$("swap").onchange = e => update({ swap: e.target.checked }); $("bottom").onchange = e => update(e.target.checked ? { swap: true, bottom: true } : { bottom: false });
+$("swap").onchange = e => setContact({ swap: e.target.checked }); $("bottom").onchange = e => setContact(e.target.checked ? { swap: true, bottom: true } : { bottom: false });
 $("verify").onchange = e => updateAll({ verify: e.target.checked });
 $("maxFlow").oninput = e => { const v = +e.target.value; update({ maxFlow: v >= 1 && v <= 60 ? v : 0 }); };
 $("plate").onchange = renderPreview; $("showSup").onclick = () => { showSup = !showSup; renderPreview(); };

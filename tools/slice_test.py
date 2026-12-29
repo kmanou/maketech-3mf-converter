@@ -10,7 +10,7 @@ CASES = [{"filament": "PLA"}, {"filament": "PETG", "nozzle": "0.6", "mode": "str
          {"filament": "PLA", "turn": True}, {"filament": "PLA", "colors": {"merge": {"3": 1}}}, {"filament": "PLA", "colors": {"merge": {"2": 1, "3": 1, "4": 1}}},
          # 12: other sizes, 15: a different nozzle type on every position, 17: fixes for reported problems
          {"filament": "PLA", "nozzle": "0.2", "support": "normal"}, {"filament": "PETG", "nozzle": "0.8", "mode": "strong", "support": "tree"}, {"filament": "PLA", "nozzle": "0.8", "mode": "best"},
-         {"filament": "PLA", "types": "mix"}, {"filament": "TPU", "types": "last"}] + [{"filament": f, "support": "normal", "problem": p} for f, p in (("PLA", "loose"), ("PETG", "stuck"), ("PETG", "rough"), ("PLA", "strings"), ("ABS", "corners"))]
+         {"filament": "PLA", "types": "mix"}, {"filament": "TPU", "types": "last"}] + [{"filament": f, "support": "normal", "problem": p} for f, p in (("PLA", "loose"), ("PETG", "stuck"), ("PETG", "rough"), ("PLA", "strings"), ("ABS", "corners"))] + [{"filament": "ABS", "support": "normal", "swap": False}]
 KIND = lambda s: s.removeprefix("Direct Drive ").removeprefix("Bowden ")
 
 

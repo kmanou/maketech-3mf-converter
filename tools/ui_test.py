@@ -33,6 +33,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         else:
             with g.expect_download() as d: g.click(".t [data-run]")
             c = json.loads(zipfile.ZipFile(d.value.path()).read("Metadata/project_settings.config")); check("converted file", c["printer_model"] == "Bambu Lab H2D", d.value.suggested_filename)
+        sw = lambda: [g.is_checked("#swap"), g.is_checked("#bottom"), g.is_visible("#ctNeed"), g.is_visible("#iface")]; mat = lambda m: (g.click(f"#mat label:has(#mat-{m})"), g.wait_for_timeout(200)); start = sw()
+        check("PLA contact on", start == [True, True, False, True], start); mat("ABS"); check("ABS contact starts off, with a message", sw() == [False, False, True, True], g.inner_text("#ctNeed"))
+        g.check("#bottom", force=True); check("ABS contact can be turned on", sw() == [True, True, True, True], sw()); mat("PETG"); g.uncheck("#bottom", force=True); mat("ABS"); check("ABS keeps its own choice", sw() == [True, True, True, True], sw())
+        g.uncheck("#swap", force=True); mat("PETG"); check("PETG keeps its own choice", sw() == [True, False, False, True], sw()); g.check("#bottom", force=True); mat("PLA"); check("PLA contact is back", sw() == start, sw())
         for v in ("test", "fix", "help", "queue"): g.click(f"#nav [data-view={v}]"); g.wait_for_timeout(700); check(v, g.is_visible("#v-" + v) and g.evaluate("document.documentElement.scrollWidth<=innerWidth+1"))
         g.click("#aboutOpen"); g.wait_for_timeout(700); check("about", g.is_visible("#about") and json.load(open("web/version.json"))["version"] in g.inner_text("#abVer") and g.is_visible("#abCheck") == desktop, g.inner_text("#abVer")); g.click("#abNew"); check("what's new", g.is_visible("#abList li"))
         check("report link", "issues/new?body=" in g.get_attribute("#abBug", "href")); g.screenshot(path=f"ui-about-{'desktop' if desktop else 'web'}.png"); g.click("#abClose"); check("about closes", not g.is_visible("#about"))

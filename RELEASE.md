@@ -10,6 +10,8 @@ The Windows files are not code-signed, so Windows SmartScreen may warn you the f
 
 Print time, cost and opening the file need Bambu Studio on the same computer. Files opened in Bambu Studio are also saved in `Documents\MakeTech 3MF`.
 
+**New in 1.4.1:** with ABS and ASA, the other support material now starts off and explains that it needs Bambu Support for ABS. The contact material is shown above the switches.
+
 **New in 1.4:** an About window with the version, a check for new versions, what's new and a way to report a problem.
 
 **New in 1.3.1:** the app is now available for Mac. Nothing else changes on Windows.

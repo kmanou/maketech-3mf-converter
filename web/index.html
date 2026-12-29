@@ -70,10 +70,10 @@
 <div hidden id="shelf">
 <div id="b-stage" class="stage"><div class="canvas"><canvas id="view" tabindex="0" role="img"></canvas><p id="stageMsg"></p></div><div class="sbar"><div id="legend"></div><select id="plate" hidden></select><button type="button" class="b sm" id="showSup" aria-pressed="true" data-i="layers"><span id="supName"></span></button></div></div>
 <div id="b-fil"><label class="lab" for="filament" data-t="filament"></label><select id="filament"></select></div>
-<div id="b-ct"><h3 data-t="ctTitle"></h3><div class="two" id="ctTiles">
+<div id="b-ct"><h3 data-t="ctTitle"></h3><p class="note" id="ctNeed" hidden></p><div class="line" id="ifaceRow"><label for="iface" data-t="contact"></label><select id="iface"></select></div><div class="two" id="ctTiles">
 <div class="ct"><svg viewBox="0 0 76 60" aria-hidden="true"><path class="mo" d="M4 4h68v12H24v38H4z"/><path class="or" d="M27 17h40v6H27z"/><path class="su" d="M30 23h5v31h-5zM43 23h5v31h-5zM56 23h5v31h-5z"/><path class="be" d="M0 55h76v3H0z"/></svg><label class="grow" for="swap"><b data-t="ctTop"></b><br><span class="mut sm" data-t="ctTopH"></span></label><button type="button" class="q" data-tip="swap">?</button><input type="checkbox" role="switch" class="sw" id="swap"></div>
 <div class="ct"><svg viewBox="0 0 76 60" aria-hidden="true"><path class="mo" d="M4 4h68v9H24v29h48v12H4z"/><path class="su" d="M30 13h5v22h-5zM43 13h5v22h-5zM56 13h5v22h-5z"/><path class="or" d="M27 35h40v6H27z"/><path class="be" d="M0 55h76v3H0z"/></svg><label class="grow" for="bottom"><b data-t="ctBase"></b><br><span class="mut sm" data-t="ctBaseH"></span></label><button type="button" class="q" data-tip="bottom">?</button><input type="checkbox" role="switch" class="sw" id="bottom"></div></div>
-<div class="line" id="ifaceRow"><label for="iface" data-t="contact"></label><select id="iface"></select></div><p class="mut sm" id="ctNote"></p></div>
+<p class="mut sm" id="ctNote"></p></div>
 <div id="b-res"><p id="msg" role="status"></p><div id="verifyOut"></div></div>
 </div>
 <dialog id="about" aria-labelledby="abName"><div class="abh"><img src="assets/km-mark-dark-bg.svg" alt="MakeTech"><div><h2 id="abName">MakeTech 3MF Converter</h2><p id="abVer"></p></div><button type="button" class="x" id="abClose">×</button></div>
