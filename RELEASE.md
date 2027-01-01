@@ -10,6 +10,8 @@ The Windows files are not code-signed, so Windows SmartScreen may warn you the f
 
 Print time, cost and opening the file need Bambu Studio on the same computer. Files opened in Bambu Studio are also saved in `Documents\MakeTech 3MF`.
 
+**New in 1.4.2:** the app has its own icon. The 3D view now draws tree and normal supports differently, and says when a tree will become normal because it stands on the model. Converted files are the same as in 1.4.1.
+
 **New in 1.4.1:** with ABS and ASA, the other support material now starts off and explains that it needs Bambu Support for ABS. The contact material is shown above the switches.
 
 **New in 1.4:** an About window with the version, a check for new versions, what's new and a way to report a problem.

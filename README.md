@@ -47,7 +47,7 @@ Converted projects were sliced with Bambu Studio 2.9.2 for all 16 printers. They
 
 ## License
 
-[AGPL-3.0](LICENSE). The printer and filament profiles in `web/data` come from [Bambu Studio](https://github.com/bambulab/BambuStudio), which is also AGPL-3.0. Icons are from [Lucide](https://lucide.dev), ISC license. The MakeTech name and logo are not covered by this license.
+[AGPL-3.0](LICENSE). The printer and filament profiles in `web/data` come from [Bambu Studio](https://github.com/bambulab/BambuStudio), which is also AGPL-3.0. Icons are from [Lucide](https://lucide.dev), ISC license. The MakeTech name, logo and app icon are not covered by this license.
 
 An independent project, not affiliated with or endorsed by Bambu Lab.
 

@@ -1,5 +1,5 @@
-// Approximate support shapes for the preview: which surfaces need support, and columns
-// from there down to the build plate or to the model below. Bambu Studio decides the real shape.
+// Approximate support shapes for the preview: which surfaces need support, and columns or
+// trees from there down to the build plate or to the model below. Bambu Studio decides the real shape.
 
 /** Splits a painted triangle (Bambu Studio / PrusaSlicer paint string) into [state, corners...] leaves. */
 export function paintLeaves(code, tri) {
@@ -52,8 +52,55 @@ export function standsOnModel(mesh, area) {
   return n * s * s;
 }
 
+/** Branches from the contact areas down: they lean at most about 40 degrees, go around the model where they can, and join.
+ *  Gives the legs as pairs of [x, y, z, radius], and the contact cells that a branch holds. */
+function branches(mesh, cols, G, slab, plateOnly) {
+  const B = mesh.box, T = mesh.tris, z0 = B[2], hits = new Map(), legs = [], held = new Set(), cells = [];
+  for (let k = 0; k < T.length; k += 9) {
+    const up = (T[k + 3] - T[k]) * (T[k + 7] - T[k + 1]) - (T[k + 4] - T[k + 1]) * (T[k + 6] - T[k]) > 0 ? 1 : -1;
+    raster(T, k, G, (c, z) => { let l = hits.get(c); if (!l) hits.set(c, l = []); if (!l.some(h => h[1] === up && Math.abs(h[0] - z) < 0.01)) l.push([z, up]); });
+  }
+  const at = (x, y) => { const i = Math.floor((x - G.x) / G.s), j = Math.floor((y - G.y) / G.s); return i < 0 || j < 0 || i >= G.w || j >= G.h ? null : hits.get(j * G.w + i); };
+  const free = (x, y, z, top) => { const l = at(x, y); if (!l) return true; let w = 0; for (const [h, up] of l) { if (h > z && h < top) return false; if (h >= top) w += up; } return w <= 0; };
+  const clear = (x, y, z, top, r) => free(x, y, z, top) && free(x + r, y, z, top) && free(x - r, y, z, top) && free(x, y + r, z, top) && free(x, y - r, z, top);
+  const floor = (x, y, z) => { let b = z0; for (const [h] of at(x, y) ?? []) if (h < z && h > b) b = h; return b; };
+  for (const [c, l] of cols) for (const q of l) { q.c = c; cells.push(q); }
+  cells.sort((a, b) => b.top - a.top);
+  // Spread the tips evenly, with fewer of them on very large areas.
+  const gap = Math.max(4, Math.sqrt(cells.length * G.s * G.s / 500)), bins = new Map(), tips = [], bin = (x, y) => Math.floor(x / gap) + "," + Math.floor(y / gap);
+  for (const q of cells) {
+    const i = q.c % G.w, x = G.x + (i + 0.5) * G.s, y = G.y + ((q.c - i) / G.w + 0.5) * G.s, bx = Math.floor(x / gap), by = Math.floor(y / gap); let tip = null, best = gap;
+    for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const o of bins.get(bx + a + "," + (by + b)) ?? []) { const d = Math.hypot(o.x - x, o.y - y); if (d < best && Math.abs(o.top - q.top) < gap * 1.5) { best = d; tip = o; } }
+    if (!tip) { tip = { x, y, top: q.top, z: q.top - Math.min(slab, (q.top - q.base) / 2), r: 0.6, n: 1, cells: [] }; tips.push(tip); const k = bin(x, y); bins.has(k) ? bins.get(k).push(tip) : bins.set(k, [tip]); }
+    tip.cells.push(q);
+  }
+  tips.sort((a, b) => b.z - a.z);
+  const dz = Math.max(1, (B[5] - z0) / 90), lean = 0.8, thick = b => Math.min(4, 0.5 + 0.35 * Math.sqrt(b.n) + 0.02 * (b.top - b.z));
+  const open = (x, y, z) => floor(x, y, z) <= z0 + 0.3;
+  /** Nearest place from which the way down to the plate is open. */
+  const exit = b => { const far = (b.z - z0) * lean; for (let d = 1; d <= far; d += 1.5) for (let a = 0; a < 16; a++) { const x = b.x + d * Math.cos(a * Math.PI / 8), y = b.y + d * Math.sin(a * Math.PI / 8); if (open(x, y, b.z) && open(x + 1, y, b.z) && open(x - 1, y, b.z) && open(x, y + 1, b.z) && open(x, y - 1, b.z)) return [x, y]; } return null; };
+  const end = (b, z, ok) => { b.legs.push([[b.x, b.y, b.z, b.r], [b.x, b.y, z, ok ? b.r * 1.6 : b.r]]); if (ok || !plateOnly) { legs.push(...b.legs); for (const q of b.cells) held.add(q); } };
+  let live = [], next = 0;
+  for (let z = (tips[0]?.z ?? z0) - dz; live.length || next < tips.length; z -= dz) {
+    while (next < tips.length && tips[next].z > z) live.push({ ...tips[next++], legs: [] });
+    for (const b of live) { b.to = null; if (!open(b.x, b.y, b.z)) { if (!b.goal || b.stuck) b.goal = exit(b); b.to = b.goal; } else b.goal = null; }
+    for (const b of live) if (!b.to) { let d = Math.min(20, (b.z - z0) * lean * 1.5); for (const o of live) if (o !== b) { const e = Math.hypot(o.x - b.x, o.y - b.y); if (e < d) { d = e; b.to = o.to && !open(o.x, o.y, o.z) ? null : [(o.x + b.x) / 2, (o.y + b.y) / 2]; } } }
+    const stay = [];
+    for (const b of live) {
+      const base = floor(b.x, b.y, b.z); if (z <= z0 + dz * 0.5) { end(b, base, base <= z0 + 0.3); continue; }
+      const reach = (b.z - z) * lean; let x = b.x, y = b.y; b.stuck = false;
+      if (b.to) { const d = Math.hypot(b.to[0] - x, b.to[1] - y), k = d > reach ? reach / d : 1, X = x + (b.to[0] - x) * k, Y = y + (b.to[1] - y) * k; if (clear(X, Y, z, b.z, 0.6)) { x = X; y = Y; } else b.stuck = true; }
+      if (x === b.x && y === b.y && base > z) { end(b, base, base <= z0 + 0.3); continue; }
+      const from = [b.x, b.y, b.z, b.r]; b.x = x; b.y = y; b.z = z; b.r = Math.max(b.r, thick(b)); b.legs.push([from, [x, y, z, b.r]]); stay.push(b);
+    }
+    live = [];
+    for (const b of stay) { const o = live.find(q => Math.hypot(q.x - b.x, q.y - b.y) < Math.max(0.5, (q.r + b.r) * 0.5)); if (o) { o.n += b.n; o.top = Math.max(o.top, b.top); o.legs.push(...b.legs); o.cells.push(...b.cells); } else live.push(b); }
+  }
+  return { legs, held };
+}
+
 /** Support shapes under the flagged areas. Vertex kinds: 1 = other material, 2 = support. */
-export function supportShapes(mesh, area, { swap, bottom, plateOnly }) {
+export function supportShapes(mesh, area, { swap, bottom, plateOnly, tree }) {
   const B = mesh.box, p = [], f = []; if (!area.flags.includes(1)) return { p, f };
   const { cols, G, s } = columns(area, B);
   const slab = Math.max(0.4, s * 1.2), step = Math.max(2, Math.round(2.4 / s)), side = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -64,6 +111,17 @@ export function supportShapes(mesh, area, { swap, bottom, plateOnly }) {
     const walls = [[X1, Y, X1, Y1], [X, Y1, X, Y], [X1, Y1, X, Y1], [X, Y, X1, Y]];
     walls.forEach(([a, b, c, d], i) => { if (!joined(side[i])) quad([a, b, z0], [c, d, z0], [c, d, z1], [a, b, z1], k); });
   };
+  if (tree) {
+    const { legs, held } = branches(mesh, cols, G, slab, plateOnly);
+    // Trees have a contact layer at the top only, never at their base.
+    for (const q of held) {
+      const x = q.c % G.w, y = (q.c - x) / G.w, near = ([i, j]) => x + i >= 0 && x + i < G.w && cols.get(q.c + i + j * G.w)?.some(r => held.has(r) && Math.abs(r.top - q.top) < s);
+      box(x, y, q.top - Math.min(slab, (q.top - q.base) / 2), q.top - 0.02, swap ? 1 : 2, near);
+    }
+    const N = 8, ring = ([x, y, z, r]) => Array.from({ length: N }, (_, i) => [x + r * Math.cos(i * 2 * Math.PI / N), y + r * Math.sin(i * 2 * Math.PI / N), z]);
+    for (const [a, b] of legs) { const A = ring(a), E = ring(b); for (let i = 0; i < N; i++) { const j = (i + 1) % N; quad(E[i], E[j], A[j], A[i], 2); } }
+    return { p, f };
+  }
   for (const [c, l] of cols) for (const q of l) {
     const onModel = q.base > B[2] + 0.3; if (plateOnly && onModel) continue;
     const x = c % G.w, y = (c - x) / G.w, near = ([i, j]) => x + i >= 0 && x + i < G.w && cols.get(c + i + j * G.w)?.some(r => Math.abs(r.top - q.top) < s && Math.abs(r.base - q.base) < s);

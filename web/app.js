@@ -7,7 +7,7 @@ import { icons } from "./icons.js";
 import { GUIDE } from "./guide.js";
 import { NEWS } from "./news.js";
 import { createPreview } from "./preview.js";
-import { supportAreas, supportShapes } from "./supports.js";
+import { supportAreas, supportShapes, standsOnModel } from "./supports.js";
 
 const $ = id => document.getElementById(id), root = document.documentElement, all = q => document.querySelectorAll(q);
 const el = (n, x, c) => { const e = document.createElement(n); if (x != null) e.textContent = x; if (c) e.className = c; return e; };
@@ -207,6 +207,11 @@ function renderTurns() {
 const kvIn = (i, m, k) => [i.objs.find(o => o.id === m.id)?.kv[k] ?? i.cfg[k]].flat()[0];
 /** Where supports go: "hang" = steep areas, "paint" = only where the author painted, "none". */
 const needs = (i, m) => S().support !== "author" || !i.cfg.printer_model ? "hang" : kvIn(i, m, "enable_support") !== "1" ? "none" : /manual/.test(kvIn(i, m, "support_type") ?? "") ? "paint" : "hang";
+/** The kind of support the converted file will have. Like the conversion, a tree that would stand on the model becomes normal when its base needs the other material. */
+function treeFor(i, m, area, swap) {
+  const s = S(), tree = s.support === "author" && i.cfg.printer_model ? /^tree/.test(kvIn(i, m, "support_type") ?? "") : s.support !== "normal"; if (!tree) return "normal";
+  return swap && bottomOf(s) && kvIn(i, m, "support_on_build_plate_only") !== "1" && standsOnModel(m, area) > 25 ? "switched" : "tree";
+}
 function renderPreview() {
   const i = info(), P = $("plate"), groups = i?.groups ?? [], s = S(); P.hidden = groups.length < 2;
   if (!P.hidden) { const v = +P.value || 0; opts(P, groups.map((_, k) => [k, t("plate", { p: k + 1 })]), v < groups.length ? v : 0); P.setAttribute("aria-label", t("plateLab")); }
@@ -218,12 +223,12 @@ function renderPreview() {
   const list = (groups[P.hidden ? 0 : +P.value] ?? []).map(k => i.meshes[k]), swap = swapOf(s) && !!interfaceFor(D, G.nozzle, s.filament), draw = s.support !== "off" && showSup;
   const key = [item().id, P.value, s.support, swap, bottomOf(s), draw, item().rev ?? 0].join("|");
   if (key !== viewKey) {
-    const parts = list.map(m => { const a = supportAreas(m, needs(i, m), +kvIn(i, m, "support_threshold_angle") || 30); return { box: m.box, ...a, extra: draw ? supportShapes(m, a, { swap, bottom: bottomOf(s), plateOnly: kvIn(i, m, "support_on_build_plate_only") === "1" }) : { p: [], f: [] } }; });
-    const same = viewKey.split("|"); view.show(parts, same[0] === String(item().id) && same[1] === P.value); viewKey = key; $("legend").dataset.k = parts.some(a => a.flags.includes(1)) ? "1" : "";
+    const kinds = new Set(), parts = list.map(m => { const a = supportAreas(m, needs(i, m), +kvIn(i, m, "support_threshold_angle") || 30), kind = draw && a.flags.includes(1) ? treeFor(i, m, a, swap) : ""; if (kind) kinds.add(kind); return { box: m.box, ...a, extra: kind ? supportShapes(m, a, { tree: kind === "tree", swap, bottom: bottomOf(s), plateOnly: kvIn(i, m, "support_on_build_plate_only") === "1" }) : { p: [], f: [] } }; });
+    const same = viewKey.split("|"); view.show(parts, same[0] === String(item().id) && same[1] === P.value); viewKey = key; $("legend").dataset.k = parts.some(a => a.flags.includes(1)) ? "1" : ""; $("legend").dataset.kinds = [...kinds].join(" ");
   }
-  const sw = (cls, k) => { const e = el("span"); e.append(el("i", null, cls), t(k)); return e; }, any = $("legend").dataset.k;
+  const sw = (cls, k) => { const e = el("span"); e.append(el("i", null, cls), t(k)); return e; }, any = $("legend").dataset.k, kinds = ($("legend").dataset.kinds ?? "").split(" "), name = !kinds.includes("tree") ? "legNormal" : kinds.length > 1 ? "legSup" : "legTree";
   $("showSup").hidden = !any || s.support === "off";
-  $("legend").replaceChildren(...(!any ? [el("span", t("legNone"))] : !draw ? [sw("", "legHang")] : [sw("sup", "legSup"), sw("", swap ? "legContact" : "legHang")]), el("span", t("previewHelp"), "mut"));
+  $("legend").replaceChildren(...(!any ? [el("span", t("legNone"))] : !draw ? [sw("", "legHang")] : [sw("sup", name), sw("", swap ? "legContact" : "legHang"), ...(kinds.includes("switched") ? [el("span", t("legSwitched"))] : [])]), el("span", t("previewHelp"), "mut"));
 }
 
 /* ---------- saved settings ---------- */
